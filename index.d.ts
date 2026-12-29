@@ -55,7 +55,9 @@ export interface SyncCorpusOptions extends CacheOptions {
   db?: DatabaseSync
   force?: boolean
   sourceUrl?: string
+  fallbackUrl?: string | null
   ttlMs?: number
+  minPackages?: number
   batchSize?: number
   fetchImpl?: typeof fetch
   now?: number
@@ -170,6 +172,7 @@ export interface CliDependencies extends CacheOptions {
   fetchImpl?: typeof fetch
   registryUrl?: string
   sourceUrl?: string
+  minPackages?: number
   execFileImpl?: ExecFileFn
   sleepImpl?: (ms: number) => Promise<void>
   cwd?: string
@@ -179,6 +182,8 @@ export interface CliDependencies extends CacheOptions {
 export declare const VERSION: string
 export declare const DEFAULT_AUTHOR: string
 export declare const DEFAULT_CORPUS_URL: string
+export declare const FALLBACK_CORPUS_URL: string
+export declare const DEFAULT_MIN_PACKAGES: number
 export declare const DEFAULT_REGISTRY_URL: string
 export declare const DEFAULT_SYNC_TTL_MS: number
 export declare const DEFAULT_PROBE_TTL_MS: number
@@ -188,6 +193,7 @@ export declare function resolveCacheDir (options?: CacheOptions): string
 export declare function resolveDbPath (options?: CacheOptions): string
 export declare function initDatabase (db: DatabaseSync): DatabaseSync
 export declare function openCache (options?: CacheOptions): Promise<CacheDatabase>
+export declare function isValidUnscopedPackage (name: string): boolean
 export declare function toPackageRow (name: string): PackageRow | null
 export declare function insertKnownPackages (db: DatabaseSync, names: Iterable<string>): number
 export declare function isKnownPackage (db: DatabaseSync, name: string): boolean
@@ -210,6 +216,10 @@ export declare function setProbe (
   }
 ): void
 
+export declare function extractTarEntryStream (
+  byteStream: ReadableStream<Uint8Array>,
+  isMatch?: (entryPath: string) => boolean
+): ReadableStream<Uint8Array>
 export declare function streamPackageNames (
   readableStream: ReadableStream<Uint8Array>
 ): AsyncGenerator<string, void, unknown>

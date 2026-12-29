@@ -43,20 +43,22 @@ npx e403 --help
 
 ### Sync the unscoped registry corpus
 
-Streams the public npm name list incrementally via Web Streams into SQLite with constant memory across 3M+ names. Skips network downloads while the cache is under 7 days old unless `--force` is set:
+Streams `package/names.json` directly from the `all-the-package-names` npm registry tarball (falling back to GitHub LFS media if needed) via Web Streams and a zero-dependency USTAR reader into SQLite with constant memory across 3M+ names. Skips network downloads while the cache is under 7 days old unless `--force` is set:
 
 ```sh
 e403 sync
 e403 sync --force
+e403 sync --source https://media.githubusercontent.com/media/nice-registry/all-the-package-names/master/names.json
 ```
 
 ### Check explicit candidates
 
-Screens names against Node.js `builtinModules`, cached SQLite `known_packages` and `probes`, offline similarity rules, and live HTTP `404` probes:
+Screens names against Node.js `builtinModules`, cached SQLite `known_packages` and `probes`, offline similarity rules, and live HTTP `404` probes (auto-syncing the corpus to `stderr` on first run unless `--no-sync` is passed):
 
 ```sh
 e403 check mq5 qos2 m-test dgram mqwire zp64 tz60 e403
 e403 check mqwire zp64 --json
+e403 check mqwire --no-sync
 ```
 
 Example output:

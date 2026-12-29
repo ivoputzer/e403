@@ -1,6 +1,6 @@
 {
   "name": "e403",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "description": "Zero-dependency npm package-name availability scanner, moniker-similarity E403 collision predictor, SQLite-cached probe engine, and draft bootstrapper",
   "keywords": [
     "npm",

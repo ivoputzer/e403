@@ -5,7 +5,7 @@ import os from 'node:os'
 import path from 'node:path'
 import { describe, it, beforeEach, afterEach } from 'node:test'
 import { promisify } from 'node:util'
-import e403Default, { VERSION, insertKnownPackages, openCache, runCli } from '../index.js'
+import e403Default, { VERSION, insertKnownPackages, openCache, runCli, setMeta } from '../index.js'
 
 const execFileAsync = promisify(execFile)
 
@@ -36,6 +36,7 @@ describe('CLI subcommands & binary entrypoint', () => {
 
   it('handles --version, --help, default export, and argument validation errors', async () => {
     assert.equal(e403Default.VERSION, VERSION)
+    assert.equal(VERSION, '0.1.1')
 
     const vIo = createIo()
     assert.equal(await runCli(['--version'], vIo), 0)
@@ -43,7 +44,7 @@ describe('CLI subcommands & binary entrypoint', () => {
 
     const hIo = createIo()
     assert.equal(await runCli(['--help'], hIo), 0)
-    assert.match(hIo.out.join('\n'), /Usage:/)
+    assert.match(hIo.out.join('\n'), /--no-sync/)
 
     const badFlagIo = createIo()
     assert.equal(await runCli(['--not-a-real-flag'], badFlagIo), 1)
@@ -60,12 +61,81 @@ describe('CLI subcommands & binary entrypoint', () => {
     await assert.rejects(() => execFileAsync(process.execPath, [binPath, 'bogus']))
   })
 
+  it('auto-syncs empty or v0.1.0-corrupt caches during check while keeping --json stdout pure', async () => {
+    const db = await openCache({ cacheDir: tmpDir })
+    db.exec(`
+      INSERT INTO known_packages (name, normalized, length) VALUES
+        ('oid sha256:050da6', 'oidsha256050da6', 15),
+        ('size 127280539', 'size127280539', 13);
+    `)
+    setMeta(db, 'last_sync_at', 1000)
+    setMeta(db, 'package_count', 2)
+    db.close()
+
+    // With --no-sync, skips corpus download even when below minPackages
+    const noSyncIo = createIo()
+    assert.equal(
+      await runCli(['check', 'mq5', '--no-sync', '--json'], {
+        ...noSyncIo,
+        cacheDir: tmpDir,
+        minPackages: 5,
+        fetchImpl: async () => ({ status: 404, headers: new Headers() })
+      }),
+      0
+    )
+    assert.equal(noSyncIo.err.length, 0)
+    assert.equal(JSON.parse(noSyncIo.out.join('\n'))[0].risk, 'clear')
+
+    // Without --no-sync, auto-heals corpus, logs diagnostics to stderr, and emits pure JSON on stdout
+    const autoSyncIo = createIo()
+    const corpusUrl = 'https://example.test/corpus.json'
+    assert.equal(
+      await runCli(['check', 'mq5', 'mqwire', '--source', corpusUrl, '--json'], {
+        ...autoSyncIo,
+        cacheDir: tmpDir,
+        minPackages: 5,
+        now: 1200,
+        fetchImpl: async url => {
+          if (url === corpusUrl) {
+            return {
+              ok: true,
+              status: 200,
+              headers: new Headers({ etag: '"healed"' }),
+              body: new ReadableStream({
+                start (c) {
+                  c.enqueue(new TextEncoder().encode('["mqtt","md5","ms","qs","q","qos"]'))
+                  c.close()
+                }
+              })
+            }
+          }
+          return { status: 404, headers: new Headers() }
+        }
+      }),
+      0
+    )
+
+    assert.match(autoSyncIo.err.join('\n'), /syncing registry corpus/)
+    assert.match(autoSyncIo.err.join('\n'), /Synced 6 unscoped packages/)
+
+    const parsed = JSON.parse(autoSyncIo.out.join('\n'))
+    assert.equal(parsed[0].candidate, 'mq5')
+    assert.equal(parsed[0].risk, 'high')
+    assert.equal(parsed[0].status, 'blocked_e403')
+    assert.equal(parsed[1].candidate, 'mqwire')
+    assert.equal(parsed[1].risk, 'clear')
+    assert.equal(parsed[1].status, 'free')
+  })
+
   it('executes sync, check, scan, and claim commands in text and --json formats', async () => {
+    const corpusUrl = 'https://example.test/names.json'
+
     // 1. sync
     const syncIo = createIo()
-    const syncCode = await runCli(['sync'], {
+    const syncCode = await runCli(['sync', '--source', corpusUrl], {
       ...syncIo,
       cacheDir: tmpDir,
+      minPackages: 5,
       now: 1000,
       fetchImpl: async () => ({
         ok: true,
@@ -84,14 +154,23 @@ describe('CLI subcommands & binary entrypoint', () => {
 
     // Fresh sync skip + --json sync
     const skipIo = createIo()
-    assert.equal(await runCli(['sync'], { ...skipIo, cacheDir: tmpDir, now: 2000 }), 0)
+    assert.equal(
+      await runCli(['sync', '--source', corpusUrl], {
+        ...skipIo,
+        cacheDir: tmpDir,
+        minPackages: 5,
+        now: 2000
+      }),
+      0
+    )
     assert.match(skipIo.out[0], /skipped \(cache is fresh\)/)
 
     const jsonSyncIo = createIo()
     assert.equal(
-      await runCli(['sync', '--json'], {
+      await runCli(['sync', '--source', corpusUrl, '--json'], {
         ...jsonSyncIo,
         cacheDir: tmpDir,
+        minPackages: 5,
         now: 1000 + 9 * 24 * 60 * 60 * 1000,
         fetchImpl: async () => ({ ok: false, status: 304, headers: new Headers() })
       }),
@@ -108,6 +187,7 @@ describe('CLI subcommands & binary entrypoint', () => {
       await runCli(['check', 'mq5', 'qos2', 'm-test', 'dgram', 'mqwire'], {
         ...checkIo,
         cacheDir: tmpDir,
+        minPackages: 5,
         fetchImpl: async () => ({ status: 404, headers: new Headers() })
       }),
       0
@@ -122,6 +202,7 @@ describe('CLI subcommands & binary entrypoint', () => {
       await runCli(['check', 'zp64', '--limit', '1', '--json'], {
         ...checkJsonIo,
         cacheDir: tmpDir,
+        minPackages: 5,
         fetchImpl: async () => ({ status: 404, headers: new Headers() })
       }),
       0
@@ -136,6 +217,7 @@ describe('CLI subcommands & binary entrypoint', () => {
       await runCli(['scan', '--pattern', '??wire', '--limit', '3'], {
         ...scanIo,
         cacheDir: tmpDir,
+        minPackages: 5,
         fetchImpl: async () => ({ status: 404, headers: new Headers() })
       }),
       0
@@ -147,6 +229,7 @@ describe('CLI subcommands & binary entrypoint', () => {
       await runCli(['scan', '--pattern', 'm-test', '--limit', '1'], {
         ...emptyScanIo,
         cacheDir: tmpDir,
+        minPackages: 5,
         fetchImpl: async () => ({ status: 404, headers: new Headers() })
       }),
       0
@@ -158,6 +241,7 @@ describe('CLI subcommands & binary entrypoint', () => {
       await runCli(['scan', '--length', '4', '--pronounceable', '--limit', '2', '--json'], {
         ...scanJsonIo,
         cacheDir: tmpDir,
+        minPackages: 5,
         fetchImpl: async () => ({ status: 404, headers: new Headers() })
       }),
       0
