@@ -36,7 +36,7 @@ describe('CLI subcommands & binary entrypoint', () => {
 
   it('handles --version, --help, default export, and argument validation errors', async () => {
     assert.equal(e403Default.VERSION, VERSION)
-    assert.equal(VERSION, '0.1.1')
+    assert.equal(VERSION, '0.1.2')
 
     const vIo = createIo()
     assert.equal(await runCli(['--version'], vIo), 0)
@@ -304,5 +304,110 @@ describe('CLI subcommands & binary entrypoint', () => {
       0
     )
     assert.equal(JSON.parse(jsonClaimIo.out.join('\n')).dryRun, true)
+
+    // 5. TTY stderr spinner across sync, check, scan, and claim vs --quiet with --json stdout purity
+    const ttyChunks = []
+    const ttyStream = {
+      isTTY: true,
+      columns: 72,
+      write (s) {
+        ttyChunks.push(s)
+      }
+    }
+    const ttyOpts = {
+      stderrStream: ttyStream,
+      ci: false,
+      cacheDir: tmpDir,
+      cwd: workDir,
+      minPackages: 5
+    }
+
+    const ttySyncIo = createIo()
+    assert.equal(
+      await runCli(['sync', '--force', '--source', corpusUrl, '--json'], {
+        ...ttySyncIo,
+        ...ttyOpts,
+        fetchImpl: async () => ({
+          ok: true,
+          status: 200,
+          headers: new Headers({ etag: '"e2"' }),
+          body: new ReadableStream({
+            start (c) {
+              c.enqueue(new TextEncoder().encode('["mqtt","md5","ms","qs","q","qos","m.test"]'))
+              c.close()
+            }
+          })
+        })
+      }),
+      0
+    )
+    // 7 streamed + 1 preserved reserved_by_me ('tz60') = 8
+    assert.equal(JSON.parse(ttySyncIo.out.join('\n')).packageCount, 8)
+
+    const ttyCheckIo = createIo()
+    assert.equal(
+      await runCli(['check', 'zp65', '--json'], {
+        ...ttyCheckIo,
+        ...ttyOpts,
+        fetchImpl: async () => ({ status: 404, headers: new Headers() })
+      }),
+      0
+    )
+    assert.equal(JSON.parse(ttyCheckIo.out.join('\n'))[0].status, 'free')
+
+    const ttyJsonIo = createIo()
+    assert.equal(
+      await runCli(['scan', '--pattern', '??wire', '--limit', '2', '--force', '--json'], {
+        ...ttyJsonIo,
+        ...ttyOpts,
+        fetchImpl: async () => ({ status: 404, headers: new Headers() })
+      }),
+      0
+    )
+    assert.equal(JSON.parse(ttyJsonIo.out.join('\n')).length, 2)
+
+    const ttyClaimIo = createIo()
+    assert.equal(
+      await runCli(['claim', 'kx92', '--owner', 'ivoputzer', '--json'], {
+        ...ttyClaimIo,
+        ...ttyOpts,
+        fetchImpl: async () => ({ status: 404, headers: new Headers() }),
+        execFileImpl: async () => ({ stdout: '', stderr: '' })
+      }),
+      0
+    )
+    assert.equal(JSON.parse(ttyClaimIo.out.join('\n')).name, 'kx92')
+
+    assert.ok(ttyChunks.some(c => c.includes('resolving all-the-package-names tarball')))
+    assert.ok(ttyChunks.some(c => c.includes('syncing corpus:')))
+    assert.ok(ttyChunks.some(c => c.includes('swapping sqlite corpus index')))
+    assert.ok(ttyChunks.some(c => c.includes('checking 1 names')))
+    assert.ok(ttyChunks.some(c => c.includes('\r\x1b[2K') && c.includes('scanning:')))
+    assert.ok(ttyChunks.some(c => c.includes('publishing 0.0.0-draft.0')))
+    assert.ok(ttyChunks.some(c => c.includes('creating github repository')))
+    assert.equal(ttyChunks.at(-1), '\r\x1b[2K')
+
+    // --quiet suppresses all TTY spinner output
+    const quietChunks = []
+    const quietIo = createIo()
+    assert.equal(
+      await runCli(['check', 'mqwire', '--quiet', '--json'], {
+        ...quietIo,
+        stderrStream: {
+          isTTY: true,
+          columns: 72,
+          write (s) {
+            quietChunks.push(s)
+          }
+        },
+        ci: false,
+        cacheDir: tmpDir,
+        minPackages: 5,
+        fetchImpl: async () => ({ status: 404, headers: new Headers() })
+      }),
+      0
+    )
+    assert.deepEqual(quietChunks, [])
+    assert.equal(JSON.parse(quietIo.out.join('\n'))[0].candidate, 'mqwire')
   })
 })

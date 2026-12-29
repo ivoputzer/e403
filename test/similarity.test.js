@@ -7,6 +7,7 @@ import {
   assessSimilarity,
   charsLookalike,
   computeStems,
+  createSimilarityIndex,
   damerauLevenshtein,
   insertKnownPackages,
   isBuiltinName,
@@ -149,6 +150,33 @@ describe('offline moniker-similarity & E403 risk engine', () => {
       assert.equal(res.risk, 'clear', `expected ${clearName} to be clear`)
       assert.deepEqual(res.collisions, [])
     }
+
+    // 7. Preloaded SimilarityIndex matches single-query assessSimilarity 1:1
+    const index = createSimilarityIndex(db, { preloadLengths: [2, 3, 4] })
+    for (const sample of [
+      'mq5',
+      'qos2',
+      'm-test',
+      'foo-js',
+      'bar',
+      'm0cha',
+      '10da5h',
+      'dgram',
+      'mqwire',
+      'zp64',
+      'tz60',
+      'e403'
+    ]) {
+      assert.deepEqual(index.assess(sample), assessSimilarity(sample, db))
+    }
+
+    assert.equal(index.isKnown('mqtt', 4), true)
+    assert.equal(index.isKnown('fresh4', 6), false)
+    index.recordKnown('fresh4')
+    index.preload([6])
+    index.recordKnown('fresh6')
+    assert.equal(index.isKnown('fresh6', 6), true)
+    assert.throws(() => createSimilarityIndex(null), TypeError)
   })
 
   it('handles empty database and rejects missing database handle', () => {

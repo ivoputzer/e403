@@ -142,6 +142,7 @@ describe('candidate generator, offline filter, and rate-limited scanner', () => 
   it('scans generated patterns until limit of verified free names is reached', async () => {
     setProbe(db, { name: 'aawire', status: 'free', httpCode: 404, checkedAt: 1000 })
 
+    const events = []
     let counter = 0
     const found = await scanCandidates({
       cacheDir: tmpDir,
@@ -149,6 +150,7 @@ describe('candidate generator, offline filter, and rate-limited scanner', () => 
       limit: 5,
       concurrency: 3,
       now: 1100,
+      onProgress: p => events.push(p),
       fetchImpl: async () => {
         counter++
         // Simulate every 3rd candidate already existing on npm
@@ -161,6 +163,8 @@ describe('candidate generator, offline filter, and rate-limited scanner', () => 
 
     assert.equal(found.length, 5)
     assert.ok(found.every(entry => entry.status === 'free' && entry.candidate.endsWith('wire')))
+    assert.equal(events[0].phase, 'preloading')
+    assert.ok(events.some(e => e.phase === 'scanning' && e.probed > 0))
 
     await assert.rejects(() => scanCandidates({ db, limit: 0 }), RangeError)
     await assert.rejects(() => scanCandidates({ db, concurrency: 0 }), RangeError)

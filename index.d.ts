@@ -51,6 +51,47 @@ export interface SimilarityAssessment {
   collisions: string[]
 }
 
+export interface SimilarityIndex {
+  preload (lengths: Iterable<number>): void
+  recordKnown (name: string): void
+  isKnown (lowerName: string, normalizedLen: number): boolean
+  assess (candidate: string): SimilarityAssessment
+}
+
+export interface SpinnerWriteStream {
+  isTTY?: boolean
+  columns?: number
+  write (chunk: string): boolean | void
+}
+
+export interface SpinnerOptions {
+  stream?: SpinnerWriteStream
+  quiet?: boolean
+  ci?: boolean
+  intervalMs?: number
+  text?: string
+  signalTarget?: NodeJS.EventEmitter | null
+  exitOnSigint?: boolean
+}
+
+export interface Spinner {
+  readonly enabled: boolean
+  readonly active: boolean
+  readonly text: string
+  tick (): void
+  update (text: string): void
+  stop (): void
+  [Symbol.dispose] (): void
+}
+
+export interface SyncProgress {
+  phase: 'resolving' | 'syncing' | 'indexing'
+  inserted: number
+  packages: number
+  bytes: number
+  elapsedMs: number
+}
+
 export interface SyncCorpusOptions extends CacheOptions {
   db?: DatabaseSync
   force?: boolean
@@ -61,7 +102,7 @@ export interface SyncCorpusOptions extends CacheOptions {
   batchSize?: number
   fetchImpl?: typeof fetch
   now?: number
-  onProgress?: (progress: { inserted: number }) => void
+  onProgress?: (progress: SyncProgress) => void
 }
 
 export interface SyncCorpusResult {
@@ -94,6 +135,18 @@ export interface GenerateCandidatesOptions {
   seed?: number
 }
 
+export interface ScanProgress {
+  mode: 'check' | 'scan'
+  phase: 'screening' | 'probing' | 'preloading' | 'scanning'
+  total?: number
+  limit?: number
+  screened: number
+  probed: number
+  pendingTotal?: number
+  free: number
+  current: string | null
+}
+
 export interface ScanCandidatesOptions extends CacheOptions, GenerateCandidatesOptions {
   db?: DatabaseSync
   candidates?: string[]
@@ -107,6 +160,7 @@ export interface ScanCandidatesOptions extends CacheOptions, GenerateCandidatesO
   fetchImpl?: typeof fetch
   now?: number
   sleepImpl?: (ms: number) => Promise<void>
+  onProgress?: (progress: ScanProgress) => void
 }
 
 export interface ScannedCandidate {
@@ -128,6 +182,12 @@ export type ExecFileFn = (
   opts?: { cwd?: string }
 ) => Promise<{ stdout: string; stderr: string }>
 
+export interface ClaimProgress {
+  phase: 'checking' | 'publishing' | 'creating_repo'
+  name: string
+  owner?: string
+}
+
 export interface ClaimPackageOptions extends CacheOptions {
   db?: DatabaseSync
   owner?: string
@@ -145,6 +205,7 @@ export interface ClaimPackageOptions extends CacheOptions {
   probeTtlMs?: number
   execFileImpl?: ExecFileFn
   now?: number
+  onProgress?: (progress: ClaimProgress) => void
 }
 
 export interface ClaimPackageResult {
@@ -169,6 +230,8 @@ export interface CliDependencies extends CacheOptions {
   db?: DatabaseSync
   stdout?: (line: string) => void
   stderr?: (line: string) => void
+  stderrStream?: SpinnerWriteStream
+  ci?: boolean
   fetchImpl?: typeof fetch
   registryUrl?: string
   sourceUrl?: string
@@ -187,7 +250,16 @@ export declare const DEFAULT_MIN_PACKAGES: number
 export declare const DEFAULT_REGISTRY_URL: string
 export declare const DEFAULT_SYNC_TTL_MS: number
 export declare const DEFAULT_PROBE_TTL_MS: number
+export declare const DEFAULT_SPINNER_INTERVAL_MS: number
+export declare const CLEAR_LINE: string
+export declare const SPINNER_FRAMES: string[]
 export declare const VALID_PROBE_STATUSES: Set<ProbeStatus>
+
+export declare function truncateStatusText (text: string, columns?: number): string
+export declare function createSpinner (options?: SpinnerOptions): Spinner
+export declare function formatSyncProgress (progress: SyncProgress): string
+export declare function formatScanProgress (progress: ScanProgress): string
+export declare function formatClaimProgress (progress: ClaimProgress): string
 
 export declare function resolveCacheDir (options?: CacheOptions): string
 export declare function resolveDbPath (options?: CacheOptions): string
@@ -235,6 +307,10 @@ export declare function damerauLevenshtein (
   b: string,
   options?: { homoglyphs?: boolean }
 ): number
+export declare function createSimilarityIndex (
+  db: DatabaseSync | { db: DatabaseSync },
+  options?: { preloadLengths?: number[] }
+): SimilarityIndex
 export declare function assessSimilarity (
   candidate: string,
   db: DatabaseSync | { db: DatabaseSync }
@@ -279,6 +355,8 @@ declare const e403: {
   probePackage: typeof probePackage
   normalizeMoniker: typeof normalizeMoniker
   assessSimilarity: typeof assessSimilarity
+  createSimilarityIndex: typeof createSimilarityIndex
+  createSpinner: typeof createSpinner
   damerauLevenshtein: typeof damerauLevenshtein
   generateCandidates: typeof generateCandidates
   scanCandidates: typeof scanCandidates

@@ -23,16 +23,30 @@ import {
   execCommand,
   parseE403Conflicts
 } from './lib/claim.js'
-import { VERSION, runCli } from './lib/cli.js'
+import {
+  VERSION,
+  formatClaimProgress,
+  formatScanProgress,
+  formatSyncProgress,
+  runCli
+} from './lib/cli.js'
 import { TokenBucket, generateCandidates, scanCandidates } from './lib/scan.js'
 import {
   assessSimilarity,
   charsLookalike,
   computeStems,
+  createSimilarityIndex,
   damerauLevenshtein,
   isBuiltinName,
   normalizeMoniker
 } from './lib/similarity.js'
+import {
+  CLEAR_LINE,
+  DEFAULT_SPINNER_INTERVAL_MS,
+  SPINNER_FRAMES,
+  createSpinner,
+  truncateStatusText
+} from './lib/spinner.js'
 import {
   DEFAULT_CORPUS_URL,
   DEFAULT_MIN_PACKAGES,
@@ -45,13 +59,16 @@ import {
 } from './lib/sync.js'
 
 export {
+  CLEAR_LINE,
   DEFAULT_AUTHOR,
   DEFAULT_CORPUS_URL,
   DEFAULT_MIN_PACKAGES,
   DEFAULT_PROBE_TTL_MS,
   DEFAULT_REGISTRY_URL,
+  DEFAULT_SPINNER_INTERVAL_MS,
   DEFAULT_SYNC_TTL_MS,
   FALLBACK_CORPUS_URL,
+  SPINNER_FRAMES,
   TokenBucket,
   VALID_PROBE_STATUSES,
   VERSION,
@@ -61,9 +78,14 @@ export {
   claimPackage,
   computeStems,
   countKnownPackages,
+  createSimilarityIndex,
+  createSpinner,
   damerauLevenshtein,
   execCommand,
   extractTarEntryStream,
+  formatClaimProgress,
+  formatScanProgress,
+  formatSyncProgress,
   generateCandidates,
   getMeta,
   getProbe,
@@ -84,7 +106,8 @@ export {
   setProbe,
   streamPackageNames,
   syncCorpus,
-  toPackageRow
+  toPackageRow,
+  truncateStatusText
 }
 
 export default {
@@ -94,6 +117,8 @@ export default {
   probePackage,
   normalizeMoniker,
   assessSimilarity,
+  createSimilarityIndex,
+  createSpinner,
   damerauLevenshtein,
   generateCandidates,
   scanCandidates,

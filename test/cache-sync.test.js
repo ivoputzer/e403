@@ -207,13 +207,15 @@ describe('SQLite WAL cache, streaming corpus sync, and cached probes', () => {
       batchSize: 4,
       now: 10_000,
       fetchImpl: mockFetch,
-      onProgress: p => progressUpdates.push(p.inserted)
+      onProgress: p => progressUpdates.push(p)
     })
 
     assert.equal(first.skipped, false)
     assert.equal(first.packageCount, 6)
     assert.equal(first.etag, '"etag-1"')
-    assert.equal(progressUpdates.length, 2)
+    assert.equal(progressUpdates[0].phase, 'resolving')
+    assert.ok(progressUpdates.some(p => p.phase === 'syncing' && p.bytes > 0))
+    assert.equal(progressUpdates.at(-1).phase, 'indexing')
     assert.equal(fetchCalls, 1)
 
     // Within 7-day TTL and >= minPackages -> skips without hitting fetch

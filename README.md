@@ -43,11 +43,12 @@ npx e403 --help
 
 ### Sync the unscoped registry corpus
 
-Streams `package/names.json` directly from the `all-the-package-names` npm registry tarball (falling back to GitHub LFS media if needed) via Web Streams and a zero-dependency USTAR reader into SQLite with constant memory across 3M+ names. Skips network downloads while the cache is under 7 days old unless `--force` is set:
+Streams `package/names.json` directly from the `all-the-package-names` npm registry tarball (falling back to GitHub LFS media if needed) via Web Streams and a zero-dependency USTAR reader into SQLite with constant memory across 3M+ names. Live progress renders on a single overwriting `stderr` status line in interactive terminals (pass `-q` / `--quiet` to silence it). Skips network downloads while the cache is under 7 days old unless `--force` is set:
 
 ```sh
 e403 sync
 e403 sync --force
+e403 sync --quiet
 e403 sync --source https://media.githubusercontent.com/media/nice-registry/all-the-package-names/master/names.json
 ```
 
@@ -76,7 +77,7 @@ tz60    free          clear    2     -
 
 ### Scan generated short or patterned names
 
-Generate and verify 2 to 6 character names, readable CVCV/CVCC stems, or glob patterns (`?` letter/alnum, `#` digit, `[a-z]` class, `*` wildcard):
+Preloads short-stem SQLite length buckets into memory once and screens 2 to 6 character names, readable CVCV/CVCC stems, or glob patterns (`?` letter/alnum, `#` digit, `[a-z]` class, `*` wildcard):
 
 ```sh
 # 4-character pronounceable names
