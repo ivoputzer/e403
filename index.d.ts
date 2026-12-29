@@ -245,6 +245,7 @@ export declare function generateCandidates (
 ): Generator<string, void, unknown>
 export declare function scanCandidates (options?: ScanCandidatesOptions): Promise<ScannedCandidate[]>
 
+export declare const execCommand: ExecFileFn
 export declare function parseE403Conflicts (errorOutput: string): ParsedE403
 export declare function buildScaffoldFiles (options: {
   name: string

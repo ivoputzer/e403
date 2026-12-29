@@ -19,6 +19,7 @@ import {
   DEFAULT_AUTHOR,
   buildScaffoldFiles,
   claimPackage,
+  execCommand,
   parseE403Conflicts
 } from './lib/claim.js'
 import { VERSION, runCli } from './lib/cli.js'
@@ -55,6 +56,7 @@ export {
   computeStems,
   countKnownPackages,
   damerauLevenshtein,
+  execCommand,
   generateCandidates,
   getMeta,
   getProbe,
@@ -85,6 +87,7 @@ export default {
   normalizeMoniker,
   assessSimilarity,
   damerauLevenshtein,
+  execCommand,
   generateCandidates,
   scanCandidates,
   claimPackage,

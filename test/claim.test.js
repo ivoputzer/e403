@@ -1,0 +1,275 @@
+import assert from 'node:assert/strict'
+import { access, mkdtemp, readFile, mkdir, rm } from 'node:fs/promises'
+import os from 'node:os'
+import path from 'node:path'
+import { describe, it, beforeEach, afterEach } from 'node:test'
+import {
+  claimPackage,
+  getProbe,
+  insertKnownPackages,
+  openCache,
+  parseE403Conflicts,
+  setProbe
+} from '../index.js'
+import { execCommand } from '../lib/claim.js'
+
+describe('single-package 0.0.0-draft.0 claim & GitHub repo bootstrapper', () => {
+  let tmpDir
+  let workDir
+  let db
+
+  beforeEach(async () => {
+    tmpDir = await mkdtemp(path.join(os.tmpdir(), 'e403-claim-cache-'))
+    workDir = await mkdtemp(path.join(os.tmpdir(), 'e403-claim-work-'))
+    db = await openCache({ cacheDir: tmpDir })
+    insertKnownPackages(db, ['mqtt', 'md5', 'ms', 'qs', 'q', 'qos', 'm.test', 'existingpkg'])
+  })
+
+  afterEach(async () => {
+    db.close()
+    await rm(tmpDir, { recursive: true, force: true })
+    await rm(workDir, { recursive: true, force: true })
+  })
+
+  it('parses E403 colliding package lists from npm publish stderr', async () => {
+    const okExec = await execCommand(process.execPath, ['-e', 'process.stdout.write("ready")'])
+    assert.equal(okExec.stdout, 'ready')
+    await assert.rejects(() =>
+      execCommand(process.execPath, ['-e', 'process.stderr.write("boom"); process.exit(2)'])
+    )
+
+    assert.equal(parseE403Conflicts('').isE403, false)
+    assert.equal(parseE403Conflicts('ENEEDAUTH not logged in').isE403, false)
+
+    const multi = parseE403Conflicts(
+      "npm error code E403\nnpm error 403 403 Forbidden - PUT https://registry.npmjs.org/mq5 - Package name too similar to existing packages mqtt,mz,ms,mv,mri,msw,md5,mem,qs,q; try renaming your package to '@ivoputzer/mq5'"
+    )
+    assert.equal(multi.isE403, true)
+    assert.deepEqual(multi.conflicts, ['mqtt', 'mz', 'ms', 'mv', 'mri', 'msw', 'md5', 'mem', 'qs', 'q'])
+    assert.equal(multi.conflictHint, 'mqtt,mz,ms,mv,mri,msw,md5,mem,qs,q')
+
+    const generic403 = parseE403Conflicts('npm error E403 403 Forbidden - blocked by policy')
+    assert.equal(generic403.isE403, true)
+    assert.deepEqual(generic403.conflicts, [])
+    assert.match(generic403.conflictHint, /403/)
+  })
+
+  it('enforces single-package, naming, visibility, similarity, and directory safety rails', async () => {
+    await assert.rejects(() => claimPackage(''), TypeError)
+    await assert.rejects(() => claimPackage('pkg1 pkg2'), TypeError)
+    await assert.rejects(() => claimPackage('UpperPkg', { db }), /lowercase/)
+    await assert.rejects(() => claimPackage('dgram', { db }), /core module/)
+    await assert.rejects(
+      () => claimPackage('mqwire', { db, visibility: 'internal' }),
+      RangeError
+    )
+
+    // High-risk similarity blocked without --force
+    await assert.rejects(() => claimPackage('mq5', { db }), /high E403 similarity risk/)
+
+    // Taken package blocked (offline known_packages, cached probe, and live HTTP 200)
+    await assert.rejects(() => claimPackage('existingpkg', { db }), /already taken/)
+
+    setProbe(db, { name: 'probetaken', status: 'taken', httpCode: 200, checkedAt: 1000 })
+    await assert.rejects(() => claimPackage('probetaken', { db, now: 1100 }), /already taken/)
+
+    await assert.rejects(
+      () =>
+        claimPackage('remotelive', {
+          db,
+          owner: 'ivoputzer',
+          cwd: workDir,
+          fetchImpl: async () => ({ status: 200, headers: new Headers() })
+        }),
+      /already taken/
+    )
+
+    // Previously reserved_by_me or blocked_e403 blocked without --force
+    setProbe(db, { name: 'minepkg', status: 'reserved_by_me', httpCode: 200, checkedAt: 1000 })
+    await assert.rejects(() => claimPackage('minepkg', { db, now: 1100 }), /reserved_by_me/)
+
+    setProbe(db, {
+      name: 'oldblock',
+      status: 'blocked_e403',
+      httpCode: 403,
+      conflictHint: 'old',
+      checkedAt: 1000
+    })
+    await assert.rejects(() => claimPackage('oldblock', { db, now: 1100 }), /previously rejected/)
+
+    // Missing GitHub owner when gh returns empty
+    await assert.rejects(
+      () =>
+        claimPackage('mqwire', {
+          db,
+          cwd: workDir,
+          fetchImpl: async () => ({ status: 404, headers: new Headers() }),
+          execFileImpl: async () => ({ stdout: '  \n', stderr: '' })
+        }),
+      /Unable to resolve GitHub owner/
+    )
+
+    // Existing target directory refused
+    await mkdir(path.join(workDir, 'mqwire'))
+    await assert.rejects(
+      () =>
+        claimPackage('mqwire', {
+          db,
+          owner: 'ivoputzer',
+          cwd: workDir,
+          fetchImpl: async () => ({ status: 404, headers: new Headers() })
+        }),
+      /already exists/
+    )
+  })
+
+  it('supports --dry-run without writing files or invoking npm publish or gh repo create', async () => {
+    const calls = []
+    const plan = await claimPackage('mqwire', {
+      db,
+      cwd: workDir,
+      workflows: true,
+      dryRun: true,
+      fetchImpl: async () => ({ status: 404, headers: new Headers() }),
+      execFileImpl: async (cmd, args) => {
+        calls.push([cmd, ...args])
+        if (cmd === 'gh' && args[0] === 'api') {
+          return { stdout: 'ivoputzer\n', stderr: '' }
+        }
+        throw new Error(`Unexpected command in dry-run: ${cmd}`)
+      }
+    })
+
+    assert.equal(plan.dryRun, true)
+    assert.equal(plan.owner, 'ivoputzer')
+    assert.ok(plan.files.includes('.github/workflows/ci.yml'))
+    assert.ok(plan.files.includes('.github/workflows/cd.yml'))
+    assert.equal(calls.length, 1) // Only `gh api user`
+    await assert.rejects(() => access(path.join(workDir, 'mqwire')))
+  })
+
+  it('aborts gh repo create, cleans up scaffold, and caches blocked_e403 when npm publish hits E403', async () => {
+    const commands = []
+
+    await assert.rejects(
+      () =>
+        claimPackage('zp64', {
+          db,
+          owner: 'ivoputzer',
+          cwd: workDir,
+          now: 50_000,
+          fetchImpl: async () => ({ status: 404, headers: new Headers() }),
+          execFileImpl: async (cmd, args) => {
+            commands.push([cmd, ...args])
+            if (cmd === 'npm' && args[0] === 'publish') {
+              const err = new Error('Command failed: npm publish')
+              err.stderr =
+                'npm error code E403\nnpm error 403 403 Forbidden - Package name too similar to existing packages zp,z64; try renaming'
+              throw err
+            }
+            return { stdout: '', stderr: '' }
+          }
+        }),
+      err => {
+        assert.equal(err.code, 'E403')
+        assert.deepEqual(err.conflicts, ['zp', 'z64'])
+        assert.equal(err.conflictHint, 'zp,z64')
+        return true
+      }
+    )
+
+    // Strictly npm publish was attempted; git and gh were NEVER touched
+    assert.deepEqual(commands, [['npm', 'publish', '--access', 'public', '--tag', 'draft']])
+
+    // Temporary scaffold directory was removed
+    await assert.rejects(() => access(path.join(workDir, 'zp64')))
+
+    // SQLite probes cached blocked_e403 + conflict_hint
+    const cached = getProbe(db, 'zp64', { now: 50_001 })
+    assert.equal(cached.status, 'blocked_e403')
+    assert.equal(cached.httpCode, 403)
+    assert.equal(cached.conflictHint, 'zp,z64')
+
+    // Non-E403 publish failure also cleans up directory without touching GitHub
+    await assert.rejects(
+      () =>
+        claimPackage('tz60', {
+          db,
+          owner: 'ivoputzer',
+          cwd: workDir,
+          fetchImpl: async () => ({ status: 404, headers: new Headers() }),
+          execFileImpl: async (cmd, args) => {
+            if (cmd === 'npm' && args[0] === 'publish') {
+              throw new Error('network timeout')
+            }
+            throw new Error('should not call git or gh')
+          }
+        }),
+      /network timeout/
+    )
+    await assert.rejects(() => access(path.join(workDir, 'tz60')))
+  })
+
+  it('publishes 0.0.0-draft.0 first, then runs git init/commit and gh repo create ivoputzer/<name>', async () => {
+    const commands = []
+
+    const res = await claimPackage('mqwire', {
+      cacheDir: tmpDir,
+      cwd: workDir,
+      desc: 'Zero-dependency wire protocol',
+      visibility: 'public',
+      workflows: true,
+      now: Date.UTC(2026, 11, 29),
+      fetchImpl: async () => ({ status: 404, headers: new Headers() }),
+      execFileImpl: async (cmd, args) => {
+        commands.push([cmd, ...args])
+        if (cmd === 'gh' && args[0] === 'api') {
+          return { stdout: 'ivoputzer\n', stderr: '' }
+        }
+        return { stdout: 'ok\n', stderr: '' }
+      }
+    })
+
+    assert.equal(res.dryRun, false)
+    assert.equal(res.owner, 'ivoputzer')
+    assert.equal(
+      res.trustCommand,
+      'npm trust github mqwire --repo ivoputzer/mqwire --file cd.yml --env npm --allow-publish --yes'
+    )
+
+    // Verify publish-before-repo execution sequence
+    assert.deepEqual(commands, [
+      ['gh', 'api', 'user', '--jq', '.login'],
+      ['npm', 'publish', '--access', 'public', '--tag', 'draft'],
+      ['git', 'init'],
+      ['git', 'add', '.'],
+      ['git', 'commit', '-m', 'adds initial 0.0.0-draft.0 scaffold'],
+      [
+        'gh',
+        'repo',
+        'create',
+        'ivoputzer/mqwire',
+        '--public',
+        '--source=.',
+        '--remote=origin',
+        '--push'
+      ]
+    ])
+
+    const pkgJson = JSON.parse(
+      await readFile(path.join(workDir, 'mqwire', 'package.json'), 'utf8')
+    )
+    assert.equal(pkgJson.name, 'mqwire')
+    assert.equal(pkgJson.version, '0.0.0-draft.0')
+    assert.equal(pkgJson.license, 'MIT')
+    assert.equal(pkgJson.repository.url, 'git+https://github.com/ivoputzer/mqwire.git')
+
+    const verifyDb = await openCache({ cacheDir: tmpDir })
+    try {
+      const probe = getProbe(verifyDb, 'mqwire', { now: Date.UTC(2026, 11, 29) + 1000 })
+      assert.equal(probe.status, 'reserved_by_me')
+    } finally {
+      verifyDb.close()
+    }
+  })
+})
