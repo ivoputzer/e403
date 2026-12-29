@@ -1,13 +1,31 @@
 import assert from 'node:assert/strict'
 import { execFile } from 'node:child_process'
+import { EventEmitter } from 'node:events'
 import { mkdtemp, rm } from 'node:fs/promises'
 import os from 'node:os'
 import path from 'node:path'
 import { describe, it, beforeEach, afterEach } from 'node:test'
 import { promisify } from 'node:util'
-import e403Default, { VERSION, insertKnownPackages, openCache, runCli, setMeta } from '../index.js'
+import e403Default, {
+  VERSION,
+  formatClaimProgress,
+  insertKnownPackages,
+  openCache,
+  runCli,
+  setMeta
+} from '../index.js'
 
 const execFileAsync = promisify(execFile)
+
+function createMockSpawn (onSpawn) {
+  return (cmd, args, opts) => {
+    const child = new EventEmitter()
+    child.stdout = opts?.stdio?.[1] === 'pipe' ? new EventEmitter() : null
+    child.stderr = opts?.stdio?.[2] === 'pipe' ? new EventEmitter() : null
+    queueMicrotask(() => onSpawn({ cmd, args, opts, child }))
+    return child
+  }
+}
 
 function createIo () {
   const out = []
@@ -36,7 +54,8 @@ describe('CLI subcommands & binary entrypoint', () => {
 
   it('handles --version, --help, default export, and argument validation errors', async () => {
     assert.equal(e403Default.VERSION, VERSION)
-    assert.equal(VERSION, '0.1.2')
+    assert.equal(VERSION, '0.2.0')
+    assert.match(formatClaimProgress({ phase: 'publishing', name: 'x' }), /publishing/)
 
     const vIo = createIo()
     assert.equal(await runCli(['--version'], vIo), 0)
@@ -267,12 +286,16 @@ describe('CLI subcommands & binary entrypoint', () => {
 
     const liveClaimIo = createIo()
     assert.equal(
-      await runCli(['claim', 'tz60', '--owner', 'ivoputzer', '--workflows'], {
+      await runCli(['claim', 'tz60', '--owner', 'ivoputzer', '--workflows', '--quiet'], {
         ...liveClaimIo,
         cacheDir: tmpDir,
         cwd: workDir,
+        interactive: false,
         fetchImpl: async () => ({ status: 404, headers: new Headers() }),
-        execFileImpl: async () => ({ stdout: '', stderr: '' })
+        execFileImpl: async () => ({ stdout: '', stderr: '' }),
+        spawnImpl: createMockSpawn(({ child }) => {
+          child.emit('close', 0, null)
+        })
       }),
       0
     )
@@ -366,24 +389,49 @@ describe('CLI subcommands & binary entrypoint', () => {
     )
     assert.equal(JSON.parse(ttyJsonIo.out.join('\n')).length, 2)
 
+    let spinnerClearedBeforePublish = false
+    let capturedClaimArgs = null
+    let capturedClaimStdio = null
+
     const ttyClaimIo = createIo()
     assert.equal(
-      await runCli(['claim', 'kx92', '--owner', 'ivoputzer', '--json'], {
+      await runCli(['claim', 'kx92', '--owner', 'ivoputzer', '--otp', '123456', '--json'], {
         ...ttyClaimIo,
         ...ttyOpts,
+        interactive: true,
         fetchImpl: async () => ({ status: 404, headers: new Headers() }),
-        execFileImpl: async () => ({ stdout: '', stderr: '' })
+        execFileImpl: async () => ({ stdout: '', stderr: '' }),
+        spawnImpl: createMockSpawn(({ args, opts, child }) => {
+          // Active spinner MUST already be stopped & cleared (\r\x1b[2K) before npm publish starts
+          spinnerClearedBeforePublish = ttyChunks.at(-1) === '\r\x1b[2K'
+          capturedClaimArgs = args
+          capturedClaimStdio = opts.stdio
+          child.stderr.emit('data', Buffer.from('npm notice publishing draft\n'))
+          child.emit('close', 0, null)
+        })
       }),
       0
     )
     assert.equal(JSON.parse(ttyClaimIo.out.join('\n')).name, 'kx92')
+    assert.equal(spinnerClearedBeforePublish, true)
+    assert.deepEqual(capturedClaimStdio, ['inherit', 'inherit', 'pipe'])
+    assert.deepEqual(capturedClaimArgs, [
+      'publish',
+      '--access',
+      'public',
+      '--tag',
+      'draft',
+      '--otp',
+      '123456'
+    ])
 
     assert.ok(ttyChunks.some(c => c.includes('resolving all-the-package-names tarball')))
     assert.ok(ttyChunks.some(c => c.includes('syncing corpus:')))
     assert.ok(ttyChunks.some(c => c.includes('swapping sqlite corpus index')))
     assert.ok(ttyChunks.some(c => c.includes('checking 1 names')))
     assert.ok(ttyChunks.some(c => c.includes('\r\x1b[2K') && c.includes('scanning:')))
-    assert.ok(ttyChunks.some(c => c.includes('publishing 0.0.0-draft.0')))
+    assert.ok(ttyChunks.some(c => c.includes('checking kx92 availability')))
+    assert.ok(ttyChunks.some(c => c.includes('npm notice publishing draft')))
     assert.ok(ttyChunks.some(c => c.includes('creating github repository')))
     assert.equal(ttyChunks.at(-1), '\r\x1b[2K')
 

@@ -99,10 +99,11 @@ Preview the full plan without writing files or touching npm and GitHub:
 e403 claim mqwire --owner ivoputzer --desc "Zero-dependency wire framing" --workflows --dry-run
 ```
 
-Publish `0.0.0-draft.0` under `--tag draft` first, then initialize Git and create the GitHub repository:
+Publish `0.0.0-draft.0` under `--tag draft` first, then initialize Git and create the GitHub repository (interactive terminals inherit `stdin`/`stdout` for npm browser WebAuthn login, or pass `--otp <code>` for TOTP):
 
 ```sh
 e403 claim mqwire --desc "Zero-dependency wire framing" --visibility public --workflows
+e403 claim mqwire --otp 123456 --workflows
 ```
 
 Once the draft package and repository are live, `e403` prints the OIDC Trusted Publishing command:

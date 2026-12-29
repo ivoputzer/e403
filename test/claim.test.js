@@ -1,17 +1,34 @@
 import assert from 'node:assert/strict'
+import { EventEmitter } from 'node:events'
 import { access, mkdtemp, readFile, mkdir, rm } from 'node:fs/promises'
 import os from 'node:os'
 import path from 'node:path'
 import { describe, it, beforeEach, afterEach } from 'node:test'
 import {
   claimPackage,
+  execCommand,
   getProbe,
   insertKnownPackages,
+  isEotpError,
   openCache,
   parseE403Conflicts,
+  runNpmPublish,
   setProbe
 } from '../index.js'
-import { execCommand } from '../lib/claim.js'
+
+function createMockSpawn (handler) {
+  return (cmd, args, opts) => {
+    const child = new EventEmitter()
+    child.stdout = opts?.stdio?.[1] === 'pipe' ? new EventEmitter() : null
+    child.stderr = opts?.stdio?.[2] === 'pipe' ? new EventEmitter() : null
+
+    queueMicrotask(() => {
+      handler({ cmd, args, opts, child })
+    })
+
+    return child
+  }
+}
 
 describe('single-package 0.0.0-draft.0 claim & GitHub repo bootstrapper', () => {
   let tmpDir
@@ -31,12 +48,17 @@ describe('single-package 0.0.0-draft.0 claim & GitHub repo bootstrapper', () => 
     await rm(workDir, { recursive: true, force: true })
   })
 
-  it('parses E403 colliding package lists from npm publish stderr', async () => {
+  it('parses E403 and EOTP errors and handles runNpmPublish stdio & error paths', async () => {
     const okExec = await execCommand(process.execPath, ['-e', 'process.stdout.write("ready")'])
     assert.equal(okExec.stdout, 'ready')
     await assert.rejects(() =>
       execCommand(process.execPath, ['-e', 'process.stderr.write("boom"); process.exit(2)'])
     )
+
+    assert.equal(isEotpError(''), false)
+    assert.equal(isEotpError('npm error code E403'), false)
+    assert.equal(isEotpError('npm error code EOTP'), true)
+    assert.equal(isEotpError('This operation requires a one-time password.'), true)
 
     assert.equal(parseE403Conflicts('').isE403, false)
     assert.equal(parseE403Conflicts('ENEEDAUTH not logged in').isE403, false)
@@ -52,9 +74,55 @@ describe('single-package 0.0.0-draft.0 claim & GitHub repo bootstrapper', () => 
     assert.equal(generic403.isE403, true)
     assert.deepEqual(generic403.conflicts, [])
     assert.match(generic403.conflictHint, /403/)
+
+    // Non-TTY runNpmPublish uses ['ignore', 'pipe', 'pipe'] and buffers stdout/stderr
+    const forwarded = []
+    let capturedStdio = null
+    const nonTtyRes = await runNpmPublish({
+      args: ['publish', '--tag', 'draft'],
+      interactive: false,
+      stderrStream: { write: s => forwarded.push(s) },
+      spawnImpl: createMockSpawn(({ opts, child }) => {
+        capturedStdio = opts.stdio
+        child.stdout.emit('data', Buffer.from('+ pkg@0.0.0-draft.0\n'))
+        child.stderr.emit('data', 'npm notice publishing\n')
+        child.emit('close', 0, null)
+      })
+    })
+    assert.deepEqual(capturedStdio, ['ignore', 'pipe', 'pipe'])
+    assert.match(nonTtyRes.stdout, /0\.0\.0-draft\.0/)
+    assert.deepEqual(forwarded, ['npm notice publishing\n'])
+
+    // Spawn error and signal termination paths
+    await assert.rejects(
+      () =>
+        runNpmPublish({
+          args: ['publish'],
+          interactive: false,
+          quiet: true,
+          spawnImpl: createMockSpawn(({ child }) => {
+            child.stderr.emit('data', Buffer.from('partial err'))
+            child.emit('error', new Error('ENOENT npm'))
+          })
+        }),
+      /ENOENT npm/
+    )
+
+    await assert.rejects(
+      () =>
+        runNpmPublish({
+          args: ['publish'],
+          interactive: false,
+          quiet: true,
+          spawnImpl: createMockSpawn(({ child }) => {
+            child.emit('close', null, 'SIGTERM')
+          })
+        }),
+      /signal SIGTERM/
+    )
   })
 
-  it('enforces single-package, naming, visibility, similarity, and directory safety rails', async () => {
+  it('enforces single-package, naming, visibility, otp, similarity, and directory safety rails', async () => {
     await assert.rejects(() => claimPackage(''), TypeError)
     await assert.rejects(() => claimPackage('pkg1 pkg2'), TypeError)
     await assert.rejects(() => claimPackage('UpperPkg', { db }), /lowercase/)
@@ -63,6 +131,8 @@ describe('single-package 0.0.0-draft.0 claim & GitHub repo bootstrapper', () => 
       () => claimPackage('mqwire', { db, visibility: 'internal' }),
       RangeError
     )
+    await assert.rejects(() => claimPackage('mqwire', { db, otp: '   ' }), /Invalid --otp/)
+    await assert.rejects(() => claimPackage('mqwire', { db, otp: 123456 }), /Invalid --otp/)
 
     // High-risk similarity blocked without --force
     await assert.rejects(() => claimPackage('mq5', { db }), /high E403 similarity risk/)
@@ -123,11 +193,12 @@ describe('single-package 0.0.0-draft.0 claim & GitHub repo bootstrapper', () => 
     )
   })
 
-  it('supports --dry-run without writing files or invoking npm publish or gh repo create', async () => {
+  it('supports --dry-run (with --otp) without writing files or invoking npm publish or gh repo create', async () => {
     const calls = []
     const plan = await claimPackage('mqwire', {
       db,
       cwd: workDir,
+      otp: ' 123456 ',
       workflows: true,
       dryRun: true,
       fetchImpl: async () => ({ status: 404, headers: new Headers() }),
@@ -137,19 +208,24 @@ describe('single-package 0.0.0-draft.0 claim & GitHub repo bootstrapper', () => 
           return { stdout: 'ivoputzer\n', stderr: '' }
         }
         throw new Error(`Unexpected command in dry-run: ${cmd}`)
+      },
+      spawnImpl: () => {
+        throw new Error('Unexpected spawn in dry-run')
       }
     })
 
     assert.equal(plan.dryRun, true)
     assert.equal(plan.owner, 'ivoputzer')
+    assert.ok(plan.steps.includes('npm publish --access public --tag draft --otp 123456'))
     assert.ok(plan.files.includes('.github/workflows/ci.yml'))
     assert.ok(plan.files.includes('.github/workflows/cd.yml'))
     assert.equal(calls.length, 1) // Only `gh api user`
     await assert.rejects(() => access(path.join(workDir, 'mqwire')))
   })
 
-  it('aborts gh repo create, cleans up scaffold, and caches blocked_e403 when npm publish hits E403', async () => {
+  it('aborts gh repo create, cleans up scaffold, and caches blocked_e403 or surfaces EOTP hint', async () => {
     const commands = []
+    const seenStdio = []
 
     await assert.rejects(
       () =>
@@ -157,18 +233,25 @@ describe('single-package 0.0.0-draft.0 claim & GitHub repo bootstrapper', () => 
           db,
           owner: 'ivoputzer',
           cwd: workDir,
+          interactive: false,
+          quiet: true,
           now: 50_000,
           fetchImpl: async () => ({ status: 404, headers: new Headers() }),
           execFileImpl: async (cmd, args) => {
             commands.push([cmd, ...args])
-            if (cmd === 'npm' && args[0] === 'publish') {
-              const err = new Error('Command failed: npm publish')
-              err.stderr =
-                'npm error code E403\nnpm error 403 403 Forbidden - Package name too similar to existing packages zp,z64; try renaming'
-              throw err
-            }
             return { stdout: '', stderr: '' }
-          }
+          },
+          spawnImpl: createMockSpawn(({ cmd, args, opts, child }) => {
+            commands.push([cmd, ...args])
+            seenStdio.push(opts.stdio)
+            child.stderr.emit(
+              'data',
+              Buffer.from(
+                'npm error code E403\nnpm error 403 403 Forbidden - Package name too similar to existing packages zp,z64; try renaming\n'
+              )
+            )
+            child.emit('close', 1, null)
+          })
         }),
       err => {
         assert.equal(err.code, 'E403')
@@ -178,46 +261,84 @@ describe('single-package 0.0.0-draft.0 claim & GitHub repo bootstrapper', () => 
       }
     )
 
-    // Strictly npm publish was attempted; git and gh were NEVER touched
+    assert.deepEqual(seenStdio, [['ignore', 'pipe', 'pipe']])
     assert.deepEqual(commands, [['npm', 'publish', '--access', 'public', '--tag', 'draft']])
-
-    // Temporary scaffold directory was removed
     await assert.rejects(() => access(path.join(workDir, 'zp64')))
 
-    // SQLite probes cached blocked_e403 + conflict_hint
     const cached = getProbe(db, 'zp64', { now: 50_001 })
     assert.equal(cached.status, 'blocked_e403')
     assert.equal(cached.httpCode, 403)
     assert.equal(cached.conflictHint, 'zp,z64')
 
-    // Non-E403 publish failure also cleans up directory without touching GitHub
+    // EOTP failure cleans up scaffold, does NOT mark blocked_e403, skips gh repo create, and gives --otp hint
     await assert.rejects(
       () =>
         claimPackage('tz60', {
           db,
           owner: 'ivoputzer',
           cwd: workDir,
+          interactive: false,
+          quiet: true,
+          now: 50_000,
           fetchImpl: async () => ({ status: 404, headers: new Headers() }),
-          execFileImpl: async (cmd, args) => {
-            if (cmd === 'npm' && args[0] === 'publish') {
-              throw new Error('network timeout')
-            }
-            throw new Error('should not call git or gh')
-          }
+          execFileImpl: async () => {
+            throw new Error('should not call git or gh on EOTP')
+          },
+          spawnImpl: createMockSpawn(({ child }) => {
+            child.stderr.emit(
+              'data',
+              Buffer.from('npm error code EOTP\nnpm error This operation requires a one-time password.\n')
+            )
+            child.emit('close', 1, null)
+          })
         }),
-      /network timeout/
+      err => {
+        assert.equal(err.code, 'EOTP')
+        assert.match(err.message, /interactive terminal/)
+        assert.match(err.message, /--otp <code>/)
+        return true
+      }
     )
     await assert.rejects(() => access(path.join(workDir, 'tz60')))
+    // Probe stays 'free' from pre-check, NOT poisoned as blocked_e403
+    assert.equal(getProbe(db, 'tz60', { now: 50_001 })?.status, 'free')
+
+    // Non-E403 / non-EOTP publish failure also cleans up directory without touching GitHub
+    await assert.rejects(
+      () =>
+        claimPackage('kx88', {
+          db,
+          owner: 'ivoputzer',
+          cwd: workDir,
+          interactive: false,
+          quiet: true,
+          fetchImpl: async () => ({ status: 404, headers: new Headers() }),
+          execFileImpl: async () => {
+            throw new Error('should not call git or gh')
+          },
+          spawnImpl: createMockSpawn(({ child }) => {
+            child.stderr.emit('data', Buffer.from('npm error network timeout\n'))
+            child.emit('close', 1, null)
+          })
+        }),
+      /exit code 1/
+    )
+    await assert.rejects(() => access(path.join(workDir, 'kx88')))
   })
 
-  it('publishes 0.0.0-draft.0 first, then runs git init/commit and gh repo create ivoputzer/<name>', async () => {
+  it('spawns interactive npm publish with inherited stdin/stdout and completes gh repo create', async () => {
     const commands = []
+    const liveStderr = []
+    let publishStdio = null
 
     const res = await claimPackage('mqwire', {
       cacheDir: tmpDir,
       cwd: workDir,
       desc: 'Zero-dependency wire protocol',
       visibility: 'public',
+      otp: '654321',
+      interactive: true,
+      stderrStream: { write: s => liveStderr.push(s) },
       workflows: true,
       now: Date.UTC(2026, 11, 29),
       fetchImpl: async () => ({ status: 404, headers: new Headers() }),
@@ -227,20 +348,27 @@ describe('single-package 0.0.0-draft.0 claim & GitHub repo bootstrapper', () => 
           return { stdout: 'ivoputzer\n', stderr: '' }
         }
         return { stdout: 'ok\n', stderr: '' }
-      }
+      },
+      spawnImpl: createMockSpawn(({ cmd, args, opts, child }) => {
+        commands.push([cmd, ...args])
+        publishStdio = opts.stdio
+        child.stderr.emit('data', Buffer.from('npm notice Tarball Details\n'))
+        child.emit('close', 0, null)
+      })
     })
 
     assert.equal(res.dryRun, false)
     assert.equal(res.owner, 'ivoputzer')
+    assert.deepEqual(publishStdio, ['inherit', 'inherit', 'pipe'])
+    assert.deepEqual(liveStderr, ['npm notice Tarball Details\n'])
     assert.equal(
       res.trustCommand,
       'npm trust github mqwire --repo ivoputzer/mqwire --file cd.yml --env npm --allow-publish --yes'
     )
 
-    // Verify publish-before-repo execution sequence
     assert.deepEqual(commands, [
       ['gh', 'api', 'user', '--jq', '.login'],
-      ['npm', 'publish', '--access', 'public', '--tag', 'draft'],
+      ['npm', 'publish', '--access', 'public', '--tag', 'draft', '--otp', '654321'],
       ['git', 'init'],
       ['git', 'add', '.'],
       ['git', 'commit', '-m', 'adds initial 0.0.0-draft.0 scaffold'],

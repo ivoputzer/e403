@@ -1,3 +1,4 @@
+import type { ChildProcess } from 'node:child_process'
 import type { DatabaseSync } from 'node:sqlite'
 
 export type ProbeStatus = 'free' | 'taken' | 'blocked_e403' | 'reserved_by_me' | 'invalid'
@@ -182,6 +183,14 @@ export type ExecFileFn = (
   opts?: { cwd?: string }
 ) => Promise<{ stdout: string; stderr: string }>
 
+export type SpawnStdio = ['inherit', 'inherit', 'pipe'] | ['ignore', 'pipe', 'pipe']
+
+export type SpawnFn = (
+  cmd: string,
+  args: string[],
+  opts: { cwd?: string; stdio: SpawnStdio }
+) => ChildProcess
+
 export interface ClaimProgress {
   phase: 'checking' | 'publishing' | 'creating_repo'
   name: string
@@ -195,6 +204,10 @@ export interface ClaimPackageOptions extends CacheOptions {
   desc?: string
   description?: string
   visibility?: RepoVisibility
+  otp?: string
+  quiet?: boolean
+  interactive?: boolean
+  stderrStream?: SpinnerWriteStream
   workflows?: boolean
   force?: boolean
   dryRun?: boolean
@@ -204,6 +217,7 @@ export interface ClaimPackageOptions extends CacheOptions {
   registryUrl?: string
   probeTtlMs?: number
   execFileImpl?: ExecFileFn
+  spawnImpl?: SpawnFn
   now?: number
   onProgress?: (progress: ClaimProgress) => void
 }
@@ -231,12 +245,14 @@ export interface CliDependencies extends CacheOptions {
   stdout?: (line: string) => void
   stderr?: (line: string) => void
   stderrStream?: SpinnerWriteStream
+  interactive?: boolean
   ci?: boolean
   fetchImpl?: typeof fetch
   registryUrl?: string
   sourceUrl?: string
   minPackages?: number
   execFileImpl?: ExecFileFn
+  spawnImpl?: SpawnFn
   sleepImpl?: (ms: number) => Promise<void>
   cwd?: string
   now?: number
@@ -332,6 +348,15 @@ export declare function generateCandidates (
 export declare function scanCandidates (options?: ScanCandidatesOptions): Promise<ScannedCandidate[]>
 
 export declare const execCommand: ExecFileFn
+export declare function runNpmPublish (options: {
+  args: string[]
+  cwd?: string
+  interactive?: boolean
+  quiet?: boolean
+  stderrStream?: SpinnerWriteStream
+  spawnImpl?: SpawnFn
+}): Promise<{ stdout: string; stderr: string; code: number }>
+export declare function isEotpError (errorOutput: string): boolean
 export declare function parseE403Conflicts (errorOutput: string): ParsedE403
 export declare function buildScaffoldFiles (options: {
   name: string
@@ -361,7 +386,9 @@ declare const e403: {
   generateCandidates: typeof generateCandidates
   scanCandidates: typeof scanCandidates
   claimPackage: typeof claimPackage
+  isEotpError: typeof isEotpError
   parseE403Conflicts: typeof parseE403Conflicts
+  runNpmPublish: typeof runNpmPublish
   runCli: typeof runCli
 }
 

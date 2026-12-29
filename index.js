@@ -21,7 +21,9 @@ import {
   buildScaffoldFiles,
   claimPackage,
   execCommand,
-  parseE403Conflicts
+  isEotpError,
+  parseE403Conflicts,
+  runNpmPublish
 } from './lib/claim.js'
 import {
   VERSION,
@@ -92,6 +94,7 @@ export {
   initDatabase,
   insertKnownPackages,
   isBuiltinName,
+  isEotpError,
   isKnownPackage,
   isValidUnscopedPackage,
   normalizeMoniker,
@@ -101,6 +104,7 @@ export {
   resolveCacheDir,
   resolveDbPath,
   runCli,
+  runNpmPublish,
   scanCandidates,
   setMeta,
   setProbe,
@@ -123,6 +127,8 @@ export default {
   generateCandidates,
   scanCandidates,
   claimPackage,
+  isEotpError,
   parseE403Conflicts,
+  runNpmPublish,
   runCli
 }
