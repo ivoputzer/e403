@@ -264,6 +264,10 @@ describe('single-package 0.0.0-draft.0 claim & GitHub repo bootstrapper', () => 
     assert.equal(pkgJson.license, 'MIT')
     assert.equal(pkgJson.repository.url, 'git+https://github.com/ivoputzer/mqwire.git')
 
+    const cdYml = await readFile(path.join(workDir, 'mqwire', '.github/workflows/cd.yml'), 'utf8')
+    assert.match(cdYml, /workflow_run:/)
+    assert.doesNotMatch(cdYml, /tags:/)
+
     const verifyDb = await openCache({ cacheDir: tmpDir })
     try {
       const probe = getProbe(verifyDb, 'mqwire', { now: Date.UTC(2026, 11, 29) + 1000 })

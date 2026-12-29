@@ -1,13 +1,12 @@
 # `e403`
-
-[![ci](https://github.com/ivoputzer/e403/actions/workflows/ci.yml/badge.svg)](https://github.com/ivoputzer/e403/actions/workflows/ci.yml)
-[![cd](https://github.com/ivoputzer/e403/actions/workflows/cd.yml/badge.svg)](https://github.com/ivoputzer/e403/actions/workflows/cd.yml)
-[![npm](https://img.shields.io/npm/v/e403.svg)](https://www.npmjs.com/package/e403)
-[![node](https://img.shields.io/badge/node-%3E%3D24.0.0-brightgreen.svg)](https://nodejs.org)
-[![dependencies](https://img.shields.io/badge/dependencies-0-brightgreen.svg)](./package.json)
-[![code style: neostandard](https://img.shields.io/badge/code_style-neostandard-brightgreen.svg)](https://github.com/neostandard/neostandard)
-[![coverage](https://img.shields.io/badge/coverage-%3E%3D95%25-brightgreen.svg)](./package.json)
-[![license: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](./LICENSE)
+[![ci](https://img.shields.io/github/actions/workflow/status/ivoputzer/e403/ci.yml?style=flat-square&label=ci)](https://github.com/ivoputzer/e403/actions/workflows/ci.yml)
+[![cd](https://img.shields.io/github/actions/workflow/status/ivoputzer/e403/cd.yml?style=flat-square&label=cd)](https://github.com/ivoputzer/e403/actions/workflows/cd.yml)
+[![dependencies](https://img.shields.io/badge/dependencies-0-blue.svg?style=flat-square&colorB=44CC11)](package.json)
+[![linter](https://img.shields.io/badge/style-neostandard-brightgreen.svg?style=flat-square)](https://github.com/neostandard/neostandard)
+[![coverage](https://img.shields.io/coverallsCoverage/github/ivoputzer/e403?branch=main&style=flat-square)](https://coveralls.io/github/ivoputzer/e403?branch=main)
+[![node](https://img.shields.io/badge/node-24%2B-blue.svg?style=flat-square)](https://nodejs.org/docs/latest-v24.x/api)
+[![version](https://img.shields.io/npm/v/e403.svg?style=flat-square&colorB=007EC6)](https://www.npmjs.com/package/e403)
+[![license](https://img.shields.io/badge/license-MIT-blue.svg?style=flat-square&colorB=007EC6)](https://spdx.org/licenses/MIT)
 
 Zero-dependency Node.js (`>=24.0.0`) npm package-name availability scanner, offline moniker-similarity `E403` collision predictor, `node:sqlite`-cached registry probe engine, and publish-first `0.0.0-draft.0` + GitHub repository bootstrapper.
 
