@@ -2,9 +2,23 @@
   "name": "e403",
   "version": "0.0.0-draft.0",
   "description": "Zero-dependency npm moniker similarity pre-screener and availability scanner",
-  "type": "module",
-  "engines": { "node": ">=24.0.0" },
-  "files": ["index.js", "README.md"],
+  "homepage": "https://github.com/ivoputzer/e403#readme",
+  "bugs": {
+    "url": "https://github.com/ivoputzer/e403/issues"
+  },
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/ivoputzer/e403.git"
+  },
+  "license": "0BSD",
   "author": "Ivo von Putzer Reibegg <ivo.putzer@gmail.com>",
-  "license": "MIT"
+  "type": "module",
+  "main": "index.js",
+  "files": [
+    "index.js",
+    "README.md"
+  ],
+  "engines": {
+    "node": ">=24.0.0"
+  }
 }
