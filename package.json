@@ -1,7 +1,19 @@
 {
   "name": "e403",
-  "version": "0.0.0-draft.0",
-  "description": "Zero-dependency npm moniker similarity pre-screener and availability scanner",
+  "version": "0.1.0",
+  "description": "Zero-dependency npm package-name availability scanner, moniker-similarity E403 collision predictor, SQLite-cached probe engine, and draft bootstrapper",
+  "keywords": [
+    "npm",
+    "e403",
+    "registry",
+    "package-name",
+    "availability",
+    "moniker",
+    "similarity",
+    "typosquatting",
+    "sqlite",
+    "cli"
+  ],
   "homepage": "https://github.com/ivoputzer/e403#readme",
   "bugs": {
     "url": "https://github.com/ivoputzer/e403/issues"
@@ -10,15 +22,39 @@
     "type": "git",
     "url": "git+https://github.com/ivoputzer/e403.git"
   },
-  "license": "0BSD",
+  "license": "MIT",
   "author": "Ivo von Putzer Reibegg <ivo.putzer@gmail.com>",
   "type": "module",
-  "main": "index.js",
+  "main": "./index.js",
+  "types": "./index.d.ts",
+  "bin": {
+    "e403": "./bin/e403.js"
+  },
+  "exports": {
+    ".": {
+      "types": "./index.d.ts",
+      "default": "./index.js"
+    }
+  },
   "files": [
     "index.js",
-    "README.md"
+    "index.d.ts",
+    "lib/",
+    "bin/",
+    "README.md",
+    "LICENSE"
   ],
   "engines": {
     "node": ">=24.0.0"
+  },
+  "scripts": {
+    "lint": "eslint .",
+    "test": "node --test",
+    "lcov": "node --test --experimental-test-coverage --test-coverage-lines=95 --test-coverage-branches=90 --test-coverage-functions=95 --test-reporter=lcov --test-reporter-destination=lcov.info --test-reporter=spec"
+  },
+  "dependencies": {},
+  "devDependencies": {
+    "eslint": "^10.17.0",
+    "neostandard": "^0.14.2"
   }
 }
