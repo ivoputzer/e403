@@ -23,6 +23,7 @@ import {
   formatAuthorField,
   formatLicenseHolder,
   isEotpError,
+  isInteractiveTerminal,
   parseE403Conflicts,
   runNpmPublish
 } from './lib/claim.js'
@@ -97,6 +98,7 @@ export {
   insertKnownPackages,
   isBuiltinName,
   isEotpError,
+  isInteractiveTerminal,
   isKnownPackage,
   isValidUnscopedPackage,
   normalizeMoniker,

@@ -73,6 +73,7 @@ export interface SpinnerOptions {
   text?: string
   signalTarget?: NodeJS.EventEmitter | null
   exitOnSigint?: boolean
+  exit?: (code: number) => void
 }
 
 export interface Spinner {
@@ -354,6 +355,10 @@ export declare function generateCandidates (
 export declare function scanCandidates (options?: ScanCandidatesOptions): Promise<ScannedCandidate[]>
 
 export declare const execCommand: ExecFileFn
+export declare function isInteractiveTerminal (
+  stdin?: { isTTY?: boolean },
+  stdout?: { isTTY?: boolean }
+): boolean
 export declare function runNpmPublish (options: {
   args: string[]
   cwd?: string
