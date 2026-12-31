@@ -54,7 +54,7 @@ describe('CLI subcommands & binary entrypoint', () => {
 
   it('handles --version, --help, default export, and argument validation errors', async () => {
     assert.equal(e403Default.VERSION, VERSION)
-    assert.equal(VERSION, '0.2.0')
+    assert.equal(VERSION, '0.2.1')
     assert.match(formatClaimProgress({ phase: 'publishing', name: 'x' }), /publishing/)
 
     const vIo = createIo()

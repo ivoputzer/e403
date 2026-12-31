@@ -1,6 +1,6 @@
 {
   "name": "e403",
-  "version": "0.2.0",
+  "version": "0.2.1",
   "description": "Zero-dependency npm package-name availability scanner, moniker-similarity E403 collision predictor, SQLite-cached probe engine, and draft bootstrapper",
   "keywords": [
     "npm",
@@ -23,7 +23,7 @@
     "url": "git+https://github.com/ivoputzer/e403.git"
   },
   "license": "MIT",
-  "author": "Ivo von Putzer Reibegg <ivo.putzer@gmail.com>",
+  "author": "Ivo von Putzer Reibegg <ivo.putzer@gmail.com> (https://github.com/ivoputzer)",
   "type": "module",
   "main": "./index.js",
   "types": "./index.d.ts",
