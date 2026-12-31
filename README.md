@@ -57,22 +57,22 @@ e403 sync --source https://media.githubusercontent.com/media/nice-registry/all-t
 Screens names against Node.js `builtinModules`, cached SQLite `known_packages` and `probes`, offline similarity rules, and live HTTP `404` probes (auto-syncing the corpus to `stderr` on first run unless `--no-sync` is passed):
 
 ```sh
-e403 check mq5 qos2 m-test dgram mqwire zp64 tz60 e403
-e403 check mqwire zp64 --json
+e403 check mq5 qos2 m-test dgram mqwire mq37 bu69
+e403 check mqwire mq37 --json
 e403 check mqwire --no-sync
 ```
 
-Example output:
+Example output against the full 2.85M-package corpus (the collision column shows the first 8 matches):
 
 ```text
 NAME    STATUS        RISK     DIST  COLLISIONS / HINT
-mq5     blocked_e403  high     1     ms,qs,md5
-qos2    blocked_e403  high     1     qos
-m-test  blocked_e403  blocked  0     m.test
+mq5     blocked_e403  high     1     m5,mq,ms,q5,qs,aqs,cqs,dqs
+qos2    blocked_e403  high     1     os2,qos,qoz,qs2,qsz,pos2,qzsz,g05-2
+m-test  taken         blocked  0     m-test,m.test,mtest,mtest-cli,node_m_test
 dgram   invalid       invalid  -     Package name "dgram" conflicts with a Node.js core module or reserved name
-mqwire  free          clear    2     -
-zp64    free          clear    2     -
-tz60    free          clear    2     -
+mqwire  free          clear    1     -
+mq37    free          clear    2     -
+bu69    free          clear    2     -
 ```
 
 ### Scan generated short or patterned names
@@ -141,7 +141,7 @@ console.log(normalizeMoniker('node-foo.js'))
 // => { name: 'node-foo.js', lower: 'node-foo.js', valid: true, reason: null, normalized: 'nodefoojs', stems: ['foo', 'nodefoo', 'foojs'] }
 
 const risk = assessSimilarity('mq5', db)
-// => { candidate: 'mq5', valid: true, normalized: 'mq5', risk: 'high', minDistance: 1, collisions: ['ms', 'qs', 'md5'] }
+// => { candidate: 'mq5', valid: true, normalized: 'mq5', risk: 'high', minDistance: 1, collisions: ['m5', 'mq', 'ms', 'q5', 'qs', ...] }
 
 const candidates = await scanCandidates({
   db,
@@ -172,9 +172,9 @@ TypeScript declarations are included in [`index.d.ts`](./index.d.ts).
 | :--- | :--- | :--- | :--- |
 | `invalid` | Breaks npm character/length rules or matches a Node.js core module (`fs`, `dgram`, `sqlite`, `tls`) | `dgram`, `.foo`, `@a/b` | Rejected offline (`0 ms`) |
 | `blocked` | Exact punctuation-stripped match (`m-test` vs `m.test`) or stripped `js`/`node`/`cli` stem match (`foo-js` vs `foo`) | `m-test`, `node-express` | Filtered offline; refused by `claim` without `--force` |
-| `high` | 2 to 3 chars at distance `<= 1` to any 1 to 4 char package; 4 chars at distance `<= 1` to existing packages | `mq5` (`md5`, `ms`, `qs`), `qos2` (`qos`) | Filtered offline; refused by `claim` without `--force` |
+| `high` | 2 to 3 chars at distance `<= 1` to any 1 to 4 char package; 4 chars at distance `<= 1` to existing packages | `mq5` (`ms`, `qs`, `md5`), `qos2` (`qos`, `os2`) | Filtered offline; refused by `claim` without `--force` |
 | `medium` | 5+ chars at distance `<= 1` against 3 to 5 char packages or full homoglyph swap | `m0cha`, `redi5` | Probed via HTTP with collision hint |
-| `clear` | 4 chars at distance `>= 2`; 5+ chars without short-package or stem collisions | `mqwire`, `zp64`, `tz60`, `e403` | Probed via HTTP `404` and eligible for `claim` |
+| `clear` | 4 chars at distance `>= 2`; 5+ chars without short-package or stem collisions | `mqwire`, `mq37`, `bu69` | Probed via HTTP `404` and eligible for `claim` |
 
 ## Local SQLite Cache
 
@@ -186,7 +186,7 @@ State lives in `~/.cache/e403/registry.sqlite` (`PRAGMA journal_mode = WAL`, ove
 
 ## Responsible Reservation
 
-`e403 claim` accepts strictly one explicit package name per invocation and refuses wildcards, lists, or loops. It publishes `0.0.0-draft.0` under `--tag draft` right as you spin up the real GitHub repository and wire up OIDC Trusted Publishing. Only claim a moniker you are actively building and shipping.
+`e403 claim` accepts strictly one explicit package name per invocation and refuses wildcards, lists, or loops. By default it publishes `0.0.0-draft.0` under `--tag draft` right before creating the GitHub repository and printing the OIDC Trusted Publishing command; `--no-repo` and `--no-fs` reserve the npm name alone. Only claim a moniker you are actively building and shipping.
 
 ## License
 
