@@ -54,7 +54,7 @@ describe('CLI subcommands & binary entrypoint', () => {
 
   it('handles --version, --help, default export, and argument validation errors', async () => {
     assert.equal(e403Default.VERSION, VERSION)
-    assert.equal(VERSION, '0.2.1')
+    assert.equal(VERSION, '0.2.2')
     assert.match(formatClaimProgress({ phase: 'publishing', name: 'x' }), /publishing/)
 
     const vIo = createIo()
@@ -473,19 +473,22 @@ describe('CLI subcommands & binary entrypoint', () => {
 
     const noFsLiveIo = createIo()
     assert.equal(
-      await runCli(['claim', 'qv71', '--no-fs', '--quiet'], {
-        ...noFsLiveIo,
-        cacheDir: tmpDir,
-        cwd: workDir,
-        interactive: false,
-        fetchImpl: async () => ({ status: 404, headers: new Headers() }),
-        execFileImpl: async cmd => {
-          throw new Error(`unexpected ${cmd}`)
-        },
-        spawnImpl: createMockSpawn(({ child }) => {
-          child.emit('close', 0, null)
-        })
-      }),
+      await runCli(
+        ['claim', 'qv71', '--no-fs', '--author', 'Jane Doe', '--email', 'jane@example.com', '--url', 'https://example.com', '--quiet'],
+        {
+          ...noFsLiveIo,
+          cacheDir: tmpDir,
+          cwd: workDir,
+          interactive: false,
+          fetchImpl: async () => ({ status: 404, headers: new Headers() }),
+          execFileImpl: async cmd => {
+            throw new Error(`unexpected ${cmd}`)
+          },
+          spawnImpl: createMockSpawn(({ child }) => {
+            child.emit('close', 0, null)
+          })
+        }
+      ),
       0
     )
     assert.match(noFsLiveIo.out.join('\n'), /temporary scaffold removed/)
@@ -493,19 +496,25 @@ describe('CLI subcommands & binary entrypoint', () => {
     const customTarget = path.join(workDir, 'my-custom-dir')
     const noRepoLiveIo = createIo()
     assert.equal(
-      await runCli(['claim', 'bx84', '--no-repo', '--path', customTarget, '--quiet'], {
-        ...noRepoLiveIo,
-        cacheDir: tmpDir,
-        cwd: workDir,
-        interactive: false,
-        fetchImpl: async () => ({ status: 404, headers: new Headers() }),
-        execFileImpl: async cmd => {
-          throw new Error(`unexpected ${cmd}`)
-        },
-        spawnImpl: createMockSpawn(({ child }) => {
-          child.emit('close', 0, null)
-        })
-      }),
+      await runCli(
+        ['claim', 'bx84', '--no-repo', '--path', customTarget, '--author', 'Jane Doe', '--quiet'],
+        {
+          ...noRepoLiveIo,
+          cacheDir: tmpDir,
+          cwd: workDir,
+          interactive: false,
+          fetchImpl: async () => ({ status: 404, headers: new Headers() }),
+          execFileImpl: async (cmd, args) => {
+            if (cmd === 'git' && args[0] === 'config') {
+              return { stdout: '', stderr: '' }
+            }
+            throw new Error(`unexpected ${cmd}`)
+          },
+          spawnImpl: createMockSpawn(({ child }) => {
+            child.emit('close', 0, null)
+          })
+        }
+      ),
       0
     )
     assert.match(noRepoLiveIo.out.join('\n'), /no repo created/)

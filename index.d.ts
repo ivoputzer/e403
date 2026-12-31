@@ -216,6 +216,8 @@ export interface ClaimPackageOptions extends CacheOptions {
   dryRun?: boolean
   cwd?: string
   author?: string
+  email?: string
+  url?: string
   fetchImpl?: typeof fetch
   registryUrl?: string
   probeTtlMs?: number
@@ -264,7 +266,6 @@ export interface CliDependencies extends CacheOptions {
 }
 
 export declare const VERSION: string
-export declare const DEFAULT_AUTHOR: string
 export declare const DEFAULT_CORPUS_URL: string
 export declare const FALLBACK_CORPUS_URL: string
 export declare const DEFAULT_MIN_PACKAGES: number
@@ -363,11 +364,24 @@ export declare function runNpmPublish (options: {
 }): Promise<{ stdout: string; stderr: string; code: number }>
 export declare function isEotpError (errorOutput: string): boolean
 export declare function parseE403Conflicts (errorOutput: string): ParsedE403
+export declare function formatAuthorField (options?: {
+  author?: string
+  email?: string
+  url?: string
+}): string
+export declare function formatLicenseHolder (options?: {
+  author?: string
+  email?: string
+  owner?: string
+  name?: string
+}): string
 export declare function buildScaffoldFiles (options: {
   name: string
   owner?: string
   description: string
-  author: string
+  author?: string
+  email?: string
+  url?: string
   workflows: boolean
   year: number
   repo?: boolean

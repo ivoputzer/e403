@@ -17,10 +17,11 @@ import {
   toPackageRow
 } from './lib/cache.js'
 import {
-  DEFAULT_AUTHOR,
   buildScaffoldFiles,
   claimPackage,
   execCommand,
+  formatAuthorField,
+  formatLicenseHolder,
   isEotpError,
   parseE403Conflicts,
   runNpmPublish
@@ -62,7 +63,6 @@ import {
 
 export {
   CLEAR_LINE,
-  DEFAULT_AUTHOR,
   DEFAULT_CORPUS_URL,
   DEFAULT_MIN_PACKAGES,
   DEFAULT_PROBE_TTL_MS,
@@ -85,7 +85,9 @@ export {
   damerauLevenshtein,
   execCommand,
   extractTarEntryStream,
+  formatAuthorField,
   formatClaimProgress,
+  formatLicenseHolder,
   formatScanProgress,
   formatSyncProgress,
   generateCandidates,

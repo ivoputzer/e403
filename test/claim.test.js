@@ -7,6 +7,8 @@ import { describe, it, beforeEach, afterEach } from 'node:test'
 import {
   claimPackage,
   execCommand,
+  formatAuthorField,
+  formatLicenseHolder,
   getProbe,
   insertKnownPackages,
   isEotpError,
@@ -202,6 +204,18 @@ describe('single-package 0.0.0-draft.0 claim & GitHub repo bootstrapper', () => 
   })
 
   it('supports --dry-run (with --otp) without writing files or invoking npm publish or gh repo create', async () => {
+    assert.equal(formatAuthorField({}), '')
+    assert.equal(formatAuthorField({ author: 'Jane Doe' }), 'Jane Doe')
+    assert.equal(formatAuthorField({ author: 'Jane Doe', email: 'jane@example.com' }), 'Jane Doe <jane@example.com>')
+    assert.equal(
+      formatAuthorField({ author: 'Jane Doe', email: 'jane@example.com', url: 'https://example.com' }),
+      'Jane Doe <jane@example.com> (https://example.com)'
+    )
+    assert.equal(formatLicenseHolder({ author: 'Jane Doe', email: 'jane@example.com' }), 'Jane Doe <jane@example.com>')
+    assert.equal(formatLicenseHolder({ owner: 'jdoe' }), 'jdoe')
+    assert.equal(formatLicenseHolder({ name: 'mypkg' }), 'mypkg')
+    assert.equal(formatLicenseHolder({}), '')
+
     const calls = []
     const plan = await claimPackage('mqwire', {
       db,
@@ -215,6 +229,12 @@ describe('single-package 0.0.0-draft.0 claim & GitHub repo bootstrapper', () => 
         if (cmd === 'gh' && args[0] === 'api') {
           return { stdout: 'ivoputzer\n', stderr: '' }
         }
+        if (cmd === 'git' && args[0] === 'config' && args[1] === 'user.name') {
+          return { stdout: 'Jane Doe\n', stderr: '' }
+        }
+        if (cmd === 'git' && args[0] === 'config' && args[1] === 'user.email') {
+          return { stdout: 'jane@example.com\n', stderr: '' }
+        }
         throw new Error(`Unexpected command in dry-run: ${cmd}`)
       },
       spawnImpl: () => {
@@ -227,7 +247,11 @@ describe('single-package 0.0.0-draft.0 claim & GitHub repo bootstrapper', () => 
     assert.ok(plan.steps.includes('npm publish --access public --tag draft --otp 123456'))
     assert.ok(plan.files.includes('.github/workflows/ci.yml'))
     assert.ok(plan.files.includes('.github/workflows/cd.yml'))
-    assert.equal(calls.length, 1) // Only `gh api user`
+    assert.deepEqual(calls, [
+      ['gh', 'api', 'user', '--jq', '.login'],
+      ['git', 'config', 'user.name'],
+      ['git', 'config', 'user.email']
+    ])
     await assert.rejects(() => access(path.join(workDir, 'mqwire')))
   })
 
@@ -240,6 +264,8 @@ describe('single-package 0.0.0-draft.0 claim & GitHub repo bootstrapper', () => 
         claimPackage('zp64', {
           db,
           owner: 'ivoputzer',
+          author: 'Test Author',
+          email: 'test@example.com',
           cwd: workDir,
           interactive: false,
           quiet: true,
@@ -284,6 +310,8 @@ describe('single-package 0.0.0-draft.0 claim & GitHub repo bootstrapper', () => 
         claimPackage('tz60', {
           db,
           owner: 'ivoputzer',
+          author: 'Test Author',
+          email: 'test@example.com',
           cwd: workDir,
           interactive: false,
           quiet: true,
@@ -317,6 +345,8 @@ describe('single-package 0.0.0-draft.0 claim & GitHub repo bootstrapper', () => 
         claimPackage('kx88', {
           db,
           owner: 'ivoputzer',
+          author: 'Test Author',
+          email: 'test@example.com',
           cwd: workDir,
           interactive: false,
           quiet: true,
@@ -344,6 +374,7 @@ describe('single-package 0.0.0-draft.0 claim & GitHub repo bootstrapper', () => 
       cwd: workDir,
       desc: 'Zero-dependency wire protocol',
       visibility: 'public',
+      url: 'https://github.com/ivoputzer',
       otp: '654321',
       interactive: true,
       stderrStream: { write: s => liveStderr.push(s) },
@@ -354,6 +385,12 @@ describe('single-package 0.0.0-draft.0 claim & GitHub repo bootstrapper', () => 
         commands.push([cmd, ...args])
         if (cmd === 'gh' && args[0] === 'api') {
           return { stdout: 'ivoputzer\n', stderr: '' }
+        }
+        if (cmd === 'git' && args[0] === 'config' && args[1] === 'user.name') {
+          return { stdout: 'Ivo von Putzer\n', stderr: '' }
+        }
+        if (cmd === 'git' && args[0] === 'config' && args[1] === 'user.email') {
+          return { stdout: 'ivo@example.com\n', stderr: '' }
         }
         return { stdout: 'ok\n', stderr: '' }
       },
@@ -376,6 +413,8 @@ describe('single-package 0.0.0-draft.0 claim & GitHub repo bootstrapper', () => 
 
     assert.deepEqual(commands, [
       ['gh', 'api', 'user', '--jq', '.login'],
+      ['git', 'config', 'user.name'],
+      ['git', 'config', 'user.email'],
       ['npm', 'publish', '--access', 'public', '--tag', 'draft', '--otp', '654321'],
       ['git', 'init'],
       ['git', 'add', '.'],
@@ -397,8 +436,13 @@ describe('single-package 0.0.0-draft.0 claim & GitHub repo bootstrapper', () => 
     )
     assert.equal(pkgJson.name, 'mqwire')
     assert.equal(pkgJson.version, '0.0.0-draft.0')
+    assert.equal(pkgJson.author, 'Ivo von Putzer <ivo@example.com> (https://github.com/ivoputzer)')
     assert.equal(pkgJson.license, 'MIT')
     assert.equal(pkgJson.repository.url, 'git+https://github.com/ivoputzer/mqwire.git')
+
+    const licenseText = await readFile(path.join(workDir, 'mqwire', 'LICENSE'), 'utf8')
+    assert.match(licenseText, /Copyright \(c\) 2026 Ivo von Putzer <ivo@example\.com>\n/)
+    assert.doesNotMatch(licenseText, /https:\/\/github\.com/)
 
     const cdYml = await readFile(path.join(workDir, 'mqwire', '.github/workflows/cd.yml'), 'utf8')
     assert.match(cdYml, /workflow_run:/)
@@ -427,6 +471,9 @@ describe('single-package 0.0.0-draft.0 claim & GitHub repo bootstrapper', () => 
       now: Date.UTC(2026, 11, 31),
       fetchImpl: async () => ({ status: 404, headers: new Headers() }),
       execFileImpl: async (cmd, args) => {
+        if (cmd === 'git' && args[0] === 'config') {
+          throw new Error('git config not set')
+        }
         commands.push([cmd, ...args])
         throw new Error(`Unexpected git/gh command with --no-repo: ${cmd}`)
       },
@@ -448,6 +495,7 @@ describe('single-package 0.0.0-draft.0 claim & GitHub repo bootstrapper', () => 
     const pkgJson = JSON.parse(await readFile(path.join(customDir, 'package.json'), 'utf8'))
     assert.equal(pkgJson.name, 'mqwire')
     assert.equal(pkgJson.version, '0.0.0-draft.0')
+    assert.equal('author' in pkgJson, false)
     assert.equal('homepage' in pkgJson, false)
     assert.equal('bugs' in pkgJson, false)
     assert.equal('repository' in pkgJson, false)
@@ -478,6 +526,9 @@ describe('single-package 0.0.0-draft.0 claim & GitHub repo bootstrapper', () => 
     const res = await claimPackage('zp64', {
       db,
       cwd: workDir,
+      author: 'Jane Doe',
+      email: 'jane@example.com',
+      url: 'https://example.com',
       noFs: true,
       interactive: false,
       quiet: true,
@@ -500,6 +551,7 @@ describe('single-package 0.0.0-draft.0 claim & GitHub repo bootstrapper', () => 
     assert.equal(res.trustCommand, null)
     assert.ok(publishCwd && publishCwd !== path.join(workDir, 'zp64'))
     assert.equal(pkgSnapshot.name, 'zp64')
+    assert.equal(pkgSnapshot.author, 'Jane Doe <jane@example.com> (https://example.com)')
     assert.equal('homepage' in pkgSnapshot, false)
     assert.equal('bugs' in pkgSnapshot, false)
     assert.equal('repository' in pkgSnapshot, false)

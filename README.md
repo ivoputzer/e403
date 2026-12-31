@@ -110,6 +110,9 @@ e403 claim mqwire --no-repo --path ~/projects/mqwire
 
 # Pure npm reservation (ephemeral temp directory removed after publish; implies --no-repo)
 e403 claim mqwire --no-fs
+
+# Override author metadata (defaults to git config user.name and user.email; --url applies to package.json only)
+e403 claim mqwire --author "Jane Doe" --email jane@example.com --url https://example.com
 ```
 
 Once the draft package and repository are live, `e403` prints the OIDC Trusted Publishing command:
