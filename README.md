@@ -104,6 +104,12 @@ Publish `0.0.0-draft.0` under `--tag draft` first, then initialize Git and creat
 ```sh
 e403 claim mqwire --desc "Zero-dependency wire framing" --visibility public --workflows
 e403 claim mqwire --otp 123456 --workflows
+
+# Local scaffold only (no git init, no GitHub repo, no homepage/bugs/repository in package.json)
+e403 claim mqwire --no-repo --path ~/projects/mqwire
+
+# Pure npm reservation (ephemeral temp directory removed after publish; implies --no-repo)
+e403 claim mqwire --no-fs
 ```
 
 Once the draft package and repository are live, `e403` prints the OIDC Trusted Publishing command:

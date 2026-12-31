@@ -204,6 +204,9 @@ export interface ClaimPackageOptions extends CacheOptions {
   desc?: string
   description?: string
   visibility?: RepoVisibility
+  targetPath?: string
+  noRepo?: boolean
+  noFs?: boolean
   otp?: string
   quiet?: boolean
   interactive?: boolean
@@ -225,13 +228,15 @@ export interface ClaimPackageOptions extends CacheOptions {
 export interface ClaimPackageResult {
   dryRun: boolean
   name: string
-  owner: string
+  owner: string | null
   visibility: RepoVisibility
-  targetDir: string
+  repo: boolean
+  noFs: boolean
+  targetDir: string | null
   similarity: SimilarityAssessment
   files: string[]
   steps: string[]
-  trustCommand: string
+  trustCommand: string | null
 }
 
 export interface ParsedE403 {
@@ -360,11 +365,12 @@ export declare function isEotpError (errorOutput: string): boolean
 export declare function parseE403Conflicts (errorOutput: string): ParsedE403
 export declare function buildScaffoldFiles (options: {
   name: string
-  owner: string
+  owner?: string
   description: string
   author: string
   workflows: boolean
   year: number
+  repo?: boolean
 }): Record<string, string>
 export declare function claimPackage (
   name: string,

@@ -133,6 +133,14 @@ describe('single-package 0.0.0-draft.0 claim & GitHub repo bootstrapper', () => 
     )
     await assert.rejects(() => claimPackage('mqwire', { db, otp: '   ' }), /Invalid --otp/)
     await assert.rejects(() => claimPackage('mqwire', { db, otp: 123456 }), /Invalid --otp/)
+    await assert.rejects(
+      () => claimPackage('mqwire', { db, noFs: true, targetPath: 'custom-dir' }),
+      /Cannot combine --no-fs with --path/
+    )
+    await assert.rejects(
+      () => claimPackage('mqwire', { db, targetPath: '   ' }),
+      /Invalid --path/
+    )
 
     // High-risk similarity blocked without --force
     await assert.rejects(() => claimPackage('mq5', { db }), /high E403 similarity risk/)
@@ -403,5 +411,102 @@ describe('single-package 0.0.0-draft.0 claim & GitHub repo bootstrapper', () => 
     } finally {
       verifyDb.close()
     }
+  })
+
+  it('supports --no-repo with --path (omits homepage/bugs/repository, skips git and gh)', async () => {
+    const customDir = path.join(workDir, 'nested', 'custom-mq')
+    const commands = []
+
+    const res = await claimPackage('mqwire', {
+      db,
+      cwd: workDir,
+      targetPath: customDir,
+      noRepo: true,
+      interactive: false,
+      quiet: true,
+      now: Date.UTC(2026, 11, 31),
+      fetchImpl: async () => ({ status: 404, headers: new Headers() }),
+      execFileImpl: async (cmd, args) => {
+        commands.push([cmd, ...args])
+        throw new Error(`Unexpected git/gh command with --no-repo: ${cmd}`)
+      },
+      spawnImpl: createMockSpawn(({ cmd, args, opts, child }) => {
+        commands.push([cmd, ...args])
+        assert.equal(opts.cwd, customDir)
+        child.emit('close', 0, null)
+      })
+    })
+
+    assert.equal(res.dryRun, false)
+    assert.equal(res.repo, false)
+    assert.equal(res.noFs, false)
+    assert.equal(res.owner, null)
+    assert.equal(res.targetDir, customDir)
+    assert.equal(res.trustCommand, null)
+    assert.deepEqual(commands, [['npm', 'publish', '--access', 'public', '--tag', 'draft']])
+
+    const pkgJson = JSON.parse(await readFile(path.join(customDir, 'package.json'), 'utf8'))
+    assert.equal(pkgJson.name, 'mqwire')
+    assert.equal(pkgJson.version, '0.0.0-draft.0')
+    assert.equal('homepage' in pkgJson, false)
+    assert.equal('bugs' in pkgJson, false)
+    assert.equal('repository' in pkgJson, false)
+    await assert.rejects(() => access(path.join(customDir, '.git')))
+
+    assert.equal(getProbe(db, 'mqwire', { now: Date.UTC(2026, 11, 31) + 1000 })?.status, 'reserved_by_me')
+  })
+
+  it('supports --no-fs using an ephemeral temp directory deleted after publish (implies --no-repo)', async () => {
+    let publishCwd = null
+    let pkgSnapshot = null
+
+    const dryPlan = await claimPackage('zp64', {
+      db,
+      cwd: workDir,
+      noFs: true,
+      dryRun: true,
+      fetchImpl: async () => ({ status: 404, headers: new Headers() })
+    })
+    assert.equal(dryPlan.dryRun, true)
+    assert.equal(dryPlan.repo, false)
+    assert.equal(dryPlan.noFs, true)
+    assert.equal(dryPlan.owner, null)
+    assert.equal(dryPlan.targetDir, null)
+    assert.equal(dryPlan.trustCommand, null)
+    assert.ok(dryPlan.steps.some(s => s.startsWith('remove temporary scaffold ')))
+
+    const res = await claimPackage('zp64', {
+      db,
+      cwd: workDir,
+      noFs: true,
+      interactive: false,
+      quiet: true,
+      now: Date.UTC(2026, 11, 31),
+      fetchImpl: async () => ({ status: 404, headers: new Headers() }),
+      execFileImpl: async cmd => {
+        throw new Error(`Unexpected git/gh command with --no-fs: ${cmd}`)
+      },
+      spawnImpl: createMockSpawn(async ({ opts, child }) => {
+        publishCwd = opts.cwd
+        pkgSnapshot = JSON.parse(await readFile(path.join(publishCwd, 'package.json'), 'utf8'))
+        child.emit('close', 0, null)
+      })
+    })
+
+    assert.equal(res.repo, false)
+    assert.equal(res.noFs, true)
+    assert.equal(res.owner, null)
+    assert.equal(res.targetDir, null)
+    assert.equal(res.trustCommand, null)
+    assert.ok(publishCwd && publishCwd !== path.join(workDir, 'zp64'))
+    assert.equal(pkgSnapshot.name, 'zp64')
+    assert.equal('homepage' in pkgSnapshot, false)
+    assert.equal('bugs' in pkgSnapshot, false)
+    assert.equal('repository' in pkgSnapshot, false)
+    // Ephemeral temp directory removed after publish
+    await assert.rejects(() => access(publishCwd))
+    // No folder left in cwd
+    await assert.rejects(() => access(path.join(workDir, 'zp64')))
+    assert.equal(getProbe(db, 'zp64', { now: Date.UTC(2026, 11, 31) + 1000 })?.status, 'reserved_by_me')
   })
 })

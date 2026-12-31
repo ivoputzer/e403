@@ -457,5 +457,58 @@ describe('CLI subcommands & binary entrypoint', () => {
     )
     assert.deepEqual(quietChunks, [])
     assert.equal(JSON.parse(quietIo.out.join('\n'))[0].candidate, 'mqwire')
+
+    // --no-repo --path and --no-fs CLI flows (including dry-run without owner)
+    const noRepoDryIo = createIo()
+    assert.equal(
+      await runCli(['claim', 'qv71', '--no-fs', '--dry-run'], {
+        ...noRepoDryIo,
+        cacheDir: tmpDir,
+        cwd: workDir,
+        fetchImpl: async () => ({ status: 404, headers: new Headers() })
+      }),
+      0
+    )
+    assert.match(noRepoDryIo.out.join('\n'), /Dry run for qv71/)
+
+    const noFsLiveIo = createIo()
+    assert.equal(
+      await runCli(['claim', 'qv71', '--no-fs', '--quiet'], {
+        ...noFsLiveIo,
+        cacheDir: tmpDir,
+        cwd: workDir,
+        interactive: false,
+        fetchImpl: async () => ({ status: 404, headers: new Headers() }),
+        execFileImpl: async cmd => {
+          throw new Error(`unexpected ${cmd}`)
+        },
+        spawnImpl: createMockSpawn(({ child }) => {
+          child.emit('close', 0, null)
+        })
+      }),
+      0
+    )
+    assert.match(noFsLiveIo.out.join('\n'), /temporary scaffold removed/)
+
+    const customTarget = path.join(workDir, 'my-custom-dir')
+    const noRepoLiveIo = createIo()
+    assert.equal(
+      await runCli(['claim', 'bx84', '--no-repo', '--path', customTarget, '--quiet'], {
+        ...noRepoLiveIo,
+        cacheDir: tmpDir,
+        cwd: workDir,
+        interactive: false,
+        fetchImpl: async () => ({ status: 404, headers: new Headers() }),
+        execFileImpl: async cmd => {
+          throw new Error(`unexpected ${cmd}`)
+        },
+        spawnImpl: createMockSpawn(({ child }) => {
+          child.emit('close', 0, null)
+        })
+      }),
+      0
+    )
+    assert.match(noRepoLiveIo.out.join('\n'), /no repo created/)
+    assert.ok(noRepoLiveIo.out.join('\n').includes(customTarget))
   })
 })
